@@ -38,11 +38,13 @@ void CBasePlayer::Observer_FindNextPlayer( bool bReverse )
 		iStart = ENTINDEX( m_hObserverTarget->edict() );
 	else
 		iStart = ENTINDEX( edict() );
+	if( iStart < 1 || iStart > gpGlobals->maxClients )
+		iStart = 0;
 	int iCurrent = iStart;
 	m_hObserverTarget = 0;
 	int iDir = bReverse ? -1 : 1; 
 
-	do
+	for( int checked = 0; checked < gpGlobals->maxClients; ++checked )
 	{
 		iCurrent += iDir;
 
@@ -53,7 +55,7 @@ void CBasePlayer::Observer_FindNextPlayer( bool bReverse )
 			iCurrent = gpGlobals->maxClients;
 
 		CBaseEntity *pEnt = UTIL_PlayerByIndex( iCurrent );
-		if( !pEnt )
+		if( !pEnt || !pEnt->IsPlayer() )
 			continue;
 		if( pEnt == this )
 			continue;
@@ -64,7 +66,7 @@ void CBasePlayer::Observer_FindNextPlayer( bool bReverse )
 		// MOD AUTHORS: Add checks on target here.
 		m_hObserverTarget = pEnt;
 		break;
-	}while( iCurrent != iStart );
+	}
 
 	// Did we find a target?
 	if( m_hObserverTarget )
@@ -77,7 +79,11 @@ void CBasePlayer::Observer_FindNextPlayer( bool bReverse )
 		// Store the target in pev so the physics DLL can get to it
 		if( pev->iuser1 != OBS_ROAMING )
 			pev->iuser2 = ENTINDEX( m_hObserverTarget->edict() );
+		else
+			pev->iuser2 = 0;
 	}
+	else
+		pev->iuser2 = 0;
 }
 
 // Handle buttons in observer mode
@@ -147,9 +153,10 @@ void CBasePlayer::Observer_CheckTarget()
 		}
 	}
 
-	CBasePlayer* target = (CBasePlayer*)( UTIL_PlayerByIndex( ENTINDEX( m_hObserverTarget->edict() ) ) );
+	CBaseEntity *targetEntity = UTIL_PlayerByIndex( ENTINDEX( m_hObserverTarget->edict() ) );
+	CBasePlayer *target = targetEntity && targetEntity->IsPlayer() ? (CBasePlayer *)targetEntity : NULL;
 
-	if( !target )
+	if( !target || target == this || target->IsObserver() || ( target->pev->effects & EF_NODRAW ) )
 	{
 		Observer_FindNextPlayer( false );
 		return;
@@ -172,7 +179,8 @@ void CBasePlayer::Observer_CheckProperties()
 	// try to find a traget if we have no current one
 	if( pev->iuser1 == OBS_IN_EYE && m_hObserverTarget != 0 )
 	{
-		CBasePlayer* target = (CBasePlayer*)( UTIL_PlayerByIndex( ENTINDEX( m_hObserverTarget->edict() ) ) );
+		CBaseEntity *targetEntity = UTIL_PlayerByIndex( ENTINDEX( m_hObserverTarget->edict() ) );
+		CBasePlayer *target = targetEntity && targetEntity->IsPlayer() ? (CBasePlayer *)targetEntity : NULL;
 
 		if( !target )
 			return;
@@ -190,26 +198,18 @@ void CBasePlayer::Observer_CheckProperties()
 
 			m_iObserverWeapon = weapon;
 			//send weapon update
-			MESSAGE_BEGIN( MSG_ONE, gmsgCurWeapon, NULL, pev );
-				WRITE_BYTE( 1 );	// 1 = current weapon, not on target
-				WRITE_BYTE( m_iObserverWeapon );	
-				WRITE_BYTE( 0 );	// clip
-			MESSAGE_END();
+			UTIL_SendCurrentWeapon( pev, 1, m_iObserverWeapon, 0, 0 );
 		}
 	}
 	else
 	{
-		m_iFOV = 90;
+		m_iFOV = 0;
 
 		if( m_iObserverWeapon != 0 )
 		{
 			m_iObserverWeapon = 0;
 
-			MESSAGE_BEGIN( MSG_ONE, gmsgCurWeapon, NULL, pev );
-				WRITE_BYTE( 1 );	// 1 = current weapon
-				WRITE_BYTE( m_iObserverWeapon );	
-				WRITE_BYTE( 0 );	// clip
-			MESSAGE_END();
+			UTIL_SendCurrentWeapon( pev, 1, m_iObserverWeapon, 0, 0 );
 		}
 	}
 }
@@ -230,7 +230,7 @@ void CBasePlayer::Observer_SetMode( int iMode )
 	{
 		CBaseEntity *pEnt = m_hObserverTarget;
 
-		if( ( pEnt == this ) || ( pEnt == NULL ) )
+		if( ( pEnt == this ) || ( pEnt == NULL ) || !pEnt->IsPlayer() )
 			m_hObserverTarget = 0;
 		else if( ( (CBasePlayer*)pEnt )->IsObserver() || ( pEnt->pev->effects & EF_NODRAW ) )
 			m_hObserverTarget = 0;

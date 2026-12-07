@@ -28,6 +28,7 @@
 #include "gamerules.h"
 #include "weapons.h"
 #include "game.h"
+#include "player.h"
 
 class CRecharge : public CBaseToggle
 {
@@ -113,6 +114,7 @@ void CRecharge::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE use
 	// if it's not a player, ignore
 	if( !pActivator->IsPlayer() )
 		return;
+	const float capacity = ( (CBasePlayer *)pActivator )->GetArmorCapacity();
 
 	// if there is no juice left, turn it off
 	if( m_iJuice <= 0 )
@@ -122,7 +124,7 @@ void CRecharge::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE use
 	}
 
 	// if the player doesn't have the suit, or there is no juice left, make the deny noise
-	if( ( m_iJuice <= 0 ) || ( !( pActivator->pev->weapons & ( 1 << WEAPON_SUIT ) ) ) || ( ( chargerfix.value ) && ( pActivator->pev->armorvalue == MAX_NORMAL_BATTERY ) ) )
+	if( ( m_iJuice <= 0 ) || ( !( pActivator->pev->weapons & ( 1 << WEAPON_SUIT ) ) ) || ( ( chargerfix.value ) && ( pActivator->pev->armorvalue >= capacity ) ) )
 	{
 		if( m_flSoundTime <= gpGlobals->time )
 		{
@@ -156,13 +158,13 @@ void CRecharge::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE use
 	}
 
 	// charge the player
-	if( m_hActivator->pev->armorvalue < 100 )
+	if( m_hActivator->pev->armorvalue < capacity )
 	{
 		m_iJuice--;
 		m_hActivator->pev->armorvalue += 1;
 
-		if( m_hActivator->pev->armorvalue > 100 )
-			m_hActivator->pev->armorvalue = 100;
+		if( m_hActivator->pev->armorvalue > capacity )
+			m_hActivator->pev->armorvalue = capacity;
 	}
 
 	// govern the rate of charge

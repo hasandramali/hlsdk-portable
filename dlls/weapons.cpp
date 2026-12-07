@@ -30,6 +30,7 @@
 #include "soundent.h"
 #include "decals.h"
 #include "gamerules.h"
+#include <cmath>
 
 extern CGraph WorldGraph;
 extern int gEvilImpulse101;
@@ -50,8 +51,47 @@ ItemInfo CBasePlayerItem::ItemInfoArray[MAX_WEAPONS];
 AmmoInfo CBasePlayerItem::AmmoInfoArray[MAX_AMMO_SLOTS];
 
 extern int gmsgCurWeapon;
+extern int gmsgWeaponList;
+
+void UTIL_SendCurrentWeapon( entvars_t *recipient, int state, int weaponId, int clip, int secondaryClip )
+{
+	MESSAGE_BEGIN( MSG_ONE, gmsgCurWeapon, NULL, recipient );
+		WRITE_BYTE( state );
+		WRITE_SHORT( weaponId );
+		WRITE_LONG( clip );
+		WRITE_LONG( secondaryClip );
+	MESSAGE_END();
+}
+
+void UTIL_ClearCurrentWeapon( entvars_t *recipient )
+{
+	UTIL_SendCurrentWeapon( recipient, 0, -1, 0, 0 );
+}
+
+void UTIL_SendWeaponList( entvars_t *recipient, const ItemInfo &info, int primaryAmmo, int secondaryAmmo )
+{
+	MESSAGE_BEGIN( MSG_ONE, gmsgWeaponList, NULL, recipient );
+		WRITE_STRING( info.pszName ? info.pszName : "Empty" );
+		WRITE_BYTE( primaryAmmo );
+		WRITE_LONG( info.iMaxAmmo1 );
+		WRITE_BYTE( secondaryAmmo );
+		WRITE_LONG( info.iMaxAmmo2 );
+		WRITE_BYTE( info.iSlot );
+		WRITE_BYTE( info.iPosition );
+		WRITE_SHORT( info.iId );
+		WRITE_BYTE( info.iFlags );
+	MESSAGE_END();
+}
 
 MULTIDAMAGE gMultiDamage;
+static EHANDLE multiDamageTarget;
+static unsigned multiDamageRevision;
+
+static BOOL MultiDamageTargetValid( EHANDLE &handle, CBaseEntity *target )
+{
+	edict_t *entity = handle.Get();
+	return target && UTIL_IsValidEntity( entity ) && CBaseEntity::Instance( entity ) == target;
+}
 
 #define TRACER_FREQ		4			// Tracers fire every fourth bullet
 
@@ -89,6 +129,8 @@ Collects multiple small damages into a single damage
 //
 void ClearMultiDamage( void )
 {
+	++multiDamageRevision;
+	multiDamageTarget.Set( NULL );
 	gMultiDamage.pEntity = NULL;
 	gMultiDamage.amount = 0;
 	gMultiDamage.type = 0;
@@ -101,11 +143,7 @@ void ClearMultiDamage( void )
 //		gMultiDamage
 void ApplyMultiDamage( entvars_t *pevInflictor, entvars_t *pevAttacker )
 {
-	Vector vecSpot1;//where blood comes from
-	Vector vecDir;//direction blood should go
-	TraceResult tr;
-
-	if( !gMultiDamage.pEntity )
+	if( !MultiDamageTargetValid( multiDamageTarget, gMultiDamage.pEntity ) )
 		return;
 
 	gMultiDamage.pEntity->TakeDamage( pevInflictor, pevAttacker, gMultiDamage.amount, gMultiDamage.type );
@@ -117,13 +155,25 @@ void AddMultiDamage( entvars_t *pevInflictor, CBaseEntity *pEntity, float flDama
 {
 	if( !pEntity )
 		return;
+	EHANDLE incomingTarget;
+	incomingTarget = pEntity;
+	if( !MultiDamageTargetValid( incomingTarget, pEntity ) )
+		return;
 
+	++multiDamageRevision;
 	gMultiDamage.type |= bitsDamageType;
 
-	if( pEntity != gMultiDamage.pEntity )
+	if( pEntity != gMultiDamage.pEntity || !MultiDamageTargetValid( multiDamageTarget, pEntity ) )
 	{
+		const unsigned revision = multiDamageRevision;
 		ApplyMultiDamage( pevInflictor,pevInflictor ); // UNDONE: wrong attacker!
+		if( !MultiDamageTargetValid( incomingTarget, pEntity ) )
+		{
+			if( multiDamageRevision == revision ) ClearMultiDamage();
+			return;
+		}
 		gMultiDamage.pEntity = pEntity;
+		multiDamageTarget = incomingTarget;
 		gMultiDamage.amount = 0;
 	}
 
@@ -252,7 +302,9 @@ void UTIL_PrecacheOtherWeapon( const char *szClassname )
 {
 	edict_t	*pent;
 
-	pent = CREATE_NAMED_ENTITY( MAKE_STRING( szClassname ) );
+	if( !szClassname || !*szClassname )
+		return;
+	pent = CREATE_NAMED_ENTITY( ALLOC_STRING( szClassname ) );
 	if( FNullEnt( pent ) )
 	{
 		ALERT( at_console, "NULL Ent in UTIL_PrecacheOtherWeapon\n" );
@@ -260,12 +312,19 @@ void UTIL_PrecacheOtherWeapon( const char *szClassname )
 	}
 	
 	CBaseEntity *pEntity = CBaseEntity::Instance( VARS( pent ) );
+	EHANDLE itemHandle;
+	itemHandle = pEntity;
 
 	if( pEntity )
 	{
 		ItemInfo II = {0};
 		pEntity->Precache();
-		if( ( (CBasePlayerItem*)pEntity )->GetItemInfo( &II ) )
+		if( !UTIL_IsValidEntity( itemHandle.Get() ) || (CBaseEntity *)itemHandle != pEntity )
+			return;
+		const int hasInfo = ( (CBasePlayerItem*)pEntity )->GetItemInfo( &II );
+		if( !UTIL_IsValidEntity( itemHandle.Get() ) || (CBaseEntity *)itemHandle != pEntity )
+			return;
+		if( hasInfo && II.iId > 0 && II.iId < MAX_WEAPONS )
 		{
 			CBasePlayerItem::ItemInfoArray[II.iId] = II;
 
@@ -279,6 +338,8 @@ void UTIL_PrecacheOtherWeapon( const char *szClassname )
 				AddAmmoNameToAmmoRegistry( II.pszAmmo2 );
 			}
 		}
+		else if( hasInfo )
+			ALERT( at_aiconsole, "Invalid weapon precache id %d: %s\n", II.iId, szClassname );
 	}
 
 	REMOVE_ENTITY( pent );
@@ -287,6 +348,7 @@ void UTIL_PrecacheOtherWeapon( const char *szClassname )
 // called by worldspawn
 void W_Precache( void )
 {
+	SvenM249ResetModelCache();
 	memset( CBasePlayerItem::ItemInfoArray, 0, sizeof(CBasePlayerItem::ItemInfoArray) );
 	memset( CBasePlayerItem::AmmoInfoArray, 0, sizeof(CBasePlayerItem::AmmoInfoArray) );
 	giAmmoIndex = 0;
@@ -307,6 +369,8 @@ void W_Precache( void )
 
 	// crowbar
 	UTIL_PrecacheOtherWeapon( "weapon_crowbar" );
+	UTIL_PrecacheOtherWeapon( "weapon_medkit" );
+	UTIL_PrecacheOther( "ammo_medkit" );
 
 	// glock
 	UTIL_PrecacheOtherWeapon( "weapon_9mmhandgun" );
@@ -323,6 +387,16 @@ void W_Precache( void )
 #if !OEM_BUILD && !HLDEMO_BUILD
 	// python
 	UTIL_PrecacheOtherWeapon( "weapon_357" );
+	UTIL_PrecacheOtherWeapon( "weapon_eagle" );
+	UTIL_PrecacheOtherWeapon( "weapon_sniperrifle" );
+	UTIL_PrecacheOther( "ammo_762" );
+	UTIL_PrecacheOtherWeapon( "weapon_m249" );
+	UTIL_PrecacheOtherWeapon( "weapon_m16" );
+	UTIL_PrecacheOther( "ammo_556" );
+	UTIL_PrecacheOther( "ammo_556clip" );
+	UTIL_PrecacheOther( "ammo_uziclip" );
+	UTIL_PrecacheOtherWeapon( "weapon_uzi" );
+	UTIL_PrecacheOtherWeapon( "weapon_minigun" );
 	UTIL_PrecacheOther( "ammo_357" );
 
 	// gauss
@@ -405,10 +479,16 @@ TYPEDESCRIPTION	CBasePlayerWeapon::m_SaveData[] =
 #if CLIENT_WEAPONS
 	DEFINE_FIELD( CBasePlayerWeapon, m_flNextPrimaryAttack, FIELD_FLOAT ),
 	DEFINE_FIELD( CBasePlayerWeapon, m_flNextSecondaryAttack, FIELD_FLOAT ),
+#if !CLIENT_DLL
+	DEFINE_FIELD( CBasePlayerWeapon, m_flNextTertiaryAttack, FIELD_FLOAT ),
+#endif
 	DEFINE_FIELD( CBasePlayerWeapon, m_flTimeWeaponIdle, FIELD_FLOAT ),
 #else	// CLIENT_WEAPONS
 	DEFINE_FIELD( CBasePlayerWeapon, m_flNextPrimaryAttack, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayerWeapon, m_flNextSecondaryAttack, FIELD_TIME ),
+#if !CLIENT_DLL
+	DEFINE_FIELD( CBasePlayerWeapon, m_flNextTertiaryAttack, FIELD_TIME ),
+#endif
 	DEFINE_FIELD( CBasePlayerWeapon, m_flTimeWeaponIdle, FIELD_TIME ),
 #endif	// CLIENT_WEAPONS
 	DEFINE_FIELD( CBasePlayerWeapon, m_iPrimaryAmmoType, FIELD_INTEGER ),
@@ -529,7 +609,12 @@ void CBasePlayerItem::AttemptToMaterialize( void )
 //=========================================================
 void CBasePlayerItem::CheckRespawn( void )
 {
-	switch( g_pGameRules->WeaponShouldRespawn( this ) )
+	EHANDLE original;
+	original = this;
+	const int policy = g_pGameRules->WeaponShouldRespawn( this );
+	if( !UTIL_IsValidEntity( original.Get() ) || (CBaseEntity *)original != this )
+		return;
+	switch( policy )
 	{
 	case GR_WEAPON_RESPAWN_YES:
 		Respawn();
@@ -546,25 +631,57 @@ void CBasePlayerItem::CheckRespawn( void )
 //=========================================================
 CBaseEntity* CBasePlayerItem::Respawn( void )
 {
+	EHANDLE original;
+	original = this;
+	const Vector spot = g_pGameRules->VecWeaponRespawnSpot( this );
+	if( !UTIL_IsValidEntity( original.Get() ) || (CBaseEntity *)original != this )
+		return NULL;
 	// make a copy of this weapon that is invisible and inaccessible to players (no touch function). The weapon spawn/respawn code
 	// will decide when to make the weapon visible and touchable.
-	CBaseEntity *pNewWeapon = CBaseEntity::Create( STRING( pev->classname ), g_pGameRules->VecWeaponRespawnSpot( this ), pev->angles, pev->owner );
+	const string_t classname = pev->classname;
+	CBaseEntity *pNewWeapon = CBaseEntity::Create( STRING( classname ), spot, pev->angles, pev->owner );
+	EHANDLE replacement;
+	replacement = pNewWeapon;
+	if( !UTIL_IsValidEntity( original.Get() ) || (CBaseEntity *)original != this )
+	{
+		if( UTIL_IsValidEntity( replacement.Get() ) )
+			UTIL_Remove( replacement );
+		return NULL;
+	}
 
-	if( pNewWeapon )
+	if( UTIL_IsValidEntity( replacement.Get() ) )
 	{
 		pNewWeapon->pev->effects |= EF_NODRAW;// invisible for now
 		pNewWeapon->SetTouch( NULL );// no touch
 		pNewWeapon->SetThink( &CBasePlayerItem::AttemptToMaterialize );
 
 		DROP_TO_FLOOR( ENT( pev ) );
+		if( !UTIL_IsValidEntity( original.Get() ) || (CBaseEntity *)original != this )
+		{
+			if( UTIL_IsValidEntity( replacement.Get() ) )
+				UTIL_Remove( replacement );
+			return NULL;
+		}
+		if( !UTIL_IsValidEntity( replacement.Get() ) )
+			return NULL;
 
 		// not a typo! We want to know when the weapon the player just picked up should respawn! This new entity we created is the replacement,
 		// but when it should respawn is based on conditions belonging to the weapon that was taken.
-		pNewWeapon->pev->nextthink = g_pGameRules->FlWeaponRespawnTime( this );
+		const float respawnTime = g_pGameRules->FlWeaponRespawnTime( this );
+		if( !UTIL_IsValidEntity( original.Get() ) || (CBaseEntity *)original != this )
+		{
+			if( UTIL_IsValidEntity( replacement.Get() ) )
+				UTIL_Remove( replacement );
+			return NULL;
+		}
+		if( !UTIL_IsValidEntity( replacement.Get() ) )
+			return NULL;
+		pNewWeapon->pev->nextthink = respawnTime;
 	}
 	else
 	{
-		ALERT( at_console, "Respawn failed to create %s!\n", STRING( pev->classname ) );
+		ALERT( at_console, "Respawn failed to create %s!\n", STRING( classname ) );
+		return NULL;
 	}
 
 	return pNewWeapon;
@@ -613,16 +730,54 @@ BOOL CanAttack( float attack_time, float curtime, BOOL isPredicted )
 	}
 }
 
+#if !CLIENT_DLL
+int CBasePlayerWeapon::TransferReloadAmmo( int maximumClip, int &clip, int ammoType )
+{
+	if( !m_pPlayer || maximumClip <= 0 || clip < 0 || clip >= maximumClip ||
+		ammoType < 0 || ammoType >= MAX_AMMO_SLOTS )
+		return 0;
+	int &reserve = m_pPlayer->m_rgAmmo[ammoType];
+	if( reserve <= 0 )
+		return 0;
+	const int transferred = Q_min( maximumClip - clip, reserve );
+	clip += transferred;
+	reserve -= transferred;
+	return transferred;
+}
+#endif
+
 void CBasePlayerWeapon::ItemPostFrame( void )
 {
+#if !CLIENT_DLL
+	if( !m_pPlayer || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return;
+	CBasePlayer *owner = m_pPlayer;
+	EHANDLE weaponHandle, ownerHandle;
+	weaponHandle = this;
+	ownerHandle = owner;
+	auto stillAttached = [&]() -> BOOL
+	{
+		return UTIL_IsValidEntity( weaponHandle.Get() ) && (CBaseEntity *)weaponHandle == this &&
+			UTIL_IsValidEntity( ownerHandle.Get() ) && (CBaseEntity *)ownerHandle == owner &&
+			m_pPlayer == owner && owner->IsAlive();
+	};
+	auto stillOwned = [&]() -> BOOL
+	{
+		return stillAttached() && owner->m_pActiveItem == this;
+	};
+	if( !stillOwned() )
+		return;
+#endif
 	if( ( m_fInReload ) && ( m_pPlayer->m_flNextAttack <= UTIL_WeaponTimeBase() ) )
 	{
-		// complete the reload. 
+#if CLIENT_DLL
 		int j = Q_min( iMaxClip() - m_iClip, m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]);	
 
-		// Add them to the clip
 		m_iClip += j;
 		m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] -= j;
+#else
+		TransferReloadAmmo( iMaxClip(), m_iClip, m_iPrimaryAmmoType );
+#endif
 
 		m_pPlayer->TabulateAmmo();
 
@@ -634,6 +789,88 @@ void CBasePlayerWeapon::ItemPostFrame( void )
 		m_flLastFireTime = 0.0f;
 	}
 
+#if !CLIENT_DLL
+#if CLIENT_WEAPONS
+	const BOOL predicted = UseDecrement();
+#else
+	const BOOL predicted = FALSE;
+#endif
+	if( !stillOwned() )
+		return;
+	auto ready = [&]( float deadline ) -> BOOL
+	{
+		return std::isfinite( deadline ) && deadline <= ( predicted ? 0.0f : gpGlobals->time );
+	};
+	if( ( owner->pev->button & IN_ATTACK2 ) && ready( m_flNextSecondaryAttack ) )
+	{
+		if( pszAmmo2() )
+		{
+			const int ammo = SecondaryAmmoIndex();
+			if( !stillOwned() ) return;
+			if( ammo < 0 || ammo >= MAX_AMMO_SLOTS || owner->m_rgAmmo[ammo] <= 0 )
+				m_fFireOnEmpty = TRUE;
+		}
+		owner->TabulateAmmo();
+		if( !stillOwned() ) return;
+		owner->pev->button &= ~IN_ATTACK2;
+		SecondaryAttack();
+	}
+	else if( ( owner->pev->button & IN_ATTACK ) && ready( m_flNextPrimaryAttack ) )
+	{
+		if( m_iClip == 0 && pszAmmo1() )
+			m_fFireOnEmpty = TRUE;
+		else if( iMaxClip() == WEAPON_NOCLIP )
+		{
+			const int ammo = PrimaryAmmoIndex();
+			if( !stillOwned() ) return;
+			if( ammo < 0 || ammo >= MAX_AMMO_SLOTS || owner->m_rgAmmo[ammo] <= 0 )
+				m_fFireOnEmpty = TRUE;
+		}
+		owner->TabulateAmmo();
+		if( !stillOwned() ) return;
+		PrimaryAttack();
+	}
+	else if( ( owner->pev->button & IN_ALT1 ) && ready( m_flNextTertiaryAttack ) )
+	{
+		owner->pev->button &= ~IN_ALT1;
+		TertiaryAttack();
+	}
+	else if( ( owner->pev->button & IN_RELOAD ) && iMaxClip() != WEAPON_NOCLIP && !m_fInReload )
+	{
+		Reload();
+	}
+	else if( !( owner->pev->button & ( IN_ATTACK | IN_ATTACK2 | IN_ALT1 ) ) )
+	{
+		m_fFireOnEmpty = FALSE;
+		const BOOL useable = IsUseable();
+		if( !stillOwned() ) return;
+		if( !useable && m_flNextPrimaryAttack < ( predicted ? 0.0f : gpGlobals->time ) )
+		{
+			if( !( iFlags() & ITEM_FLAG_NOAUTOSWITCHEMPTY ) )
+			{
+				const BOOL switched = g_pGameRules->GetNextBestWeapon( owner, this );
+				if( !stillAttached() ) return;
+				if( switched )
+				{
+					m_flNextPrimaryAttack = ( predicted ? 0.0f : gpGlobals->time ) + 0.3f;
+					return;
+				}
+				if( !stillOwned() ) return;
+			}
+		}
+		else if( m_iClip == 0 && !( iFlags() & ITEM_FLAG_NOAUTORELOAD ) &&
+			m_flNextPrimaryAttack < ( predicted ? 0.0f : gpGlobals->time ) )
+		{
+			Reload();
+			return;
+		}
+		WeaponIdle();
+		return;
+	}
+	if( !stillOwned() ) return;
+	const BOOL idle = ShouldWeaponIdle();
+	if( stillOwned() && idle ) WeaponIdle();
+#else
 	if( ( m_pPlayer->pev->button & IN_ATTACK2 ) && CanAttack( m_flNextSecondaryAttack, gpGlobals->time, UseDecrement() ) )
 	{
 		if( pszAmmo2() && !m_pPlayer->m_rgAmmo[SecondaryAmmoIndex()] )
@@ -693,17 +930,21 @@ void CBasePlayerWeapon::ItemPostFrame( void )
 	{
 		WeaponIdle();
 	}
+#endif
 }
 
 void CBasePlayerItem::DestroyItem( void )
 {
+	EHANDLE itemHandle;
+	itemHandle = this;
 	if( m_pPlayer )
 	{
 		// if attached to a player, remove.
 		m_pPlayer->RemovePlayerItem( this, false );
 	}
 
-	Kill();
+	if( UTIL_IsValidEntity( itemHandle.Get() ) && (CBaseEntity *)itemHandle == this )
+		Kill();
 }
 
 int CBasePlayerItem::AddToPlayer( CBasePlayer *pPlayer )
@@ -782,6 +1023,7 @@ int CBasePlayerWeapon::UpdateClientData( CBasePlayer *pPlayer )
 {
 	BOOL bSend = FALSE;
 	int state = 0;
+	int secondaryClip = GetSecondaryClip();
 	if( pPlayer->m_pActiveItem == this )
 	{
 		if( pPlayer->m_fOnTarget )
@@ -789,6 +1031,7 @@ int CBasePlayerWeapon::UpdateClientData( CBasePlayer *pPlayer )
 		else
 			state = 1;
 	}
+	state |= GetWeaponHUDFlags();
 
 	// Forcing send of all data!
 	if( !pPlayer->m_fWeapon )
@@ -806,20 +1049,18 @@ int CBasePlayerWeapon::UpdateClientData( CBasePlayer *pPlayer )
 	}
 
 	// If the ammo, state, or fov has changed, update the weapon
-	if( m_iClip != m_iClientClip || state != m_iClientWeaponState || pPlayer->m_iFOV != pPlayer->m_iClientFOV )
+	if( m_iClip != m_iClientClip || secondaryClip != m_iClientClip2 ||
+		state != m_iClientWeaponState || pPlayer->m_iFOV != pPlayer->m_iClientFOV )
 	{
 		bSend = TRUE;
 	}
 
 	if( bSend )
 	{
-		MESSAGE_BEGIN( MSG_ONE, gmsgCurWeapon, NULL, pPlayer->pev );
-			WRITE_BYTE( state );
-			WRITE_BYTE( m_iId );
-			WRITE_BYTE( m_iClip );
-		MESSAGE_END();
+		UTIL_SendCurrentWeapon( pPlayer->pev, state, m_iId, m_iClip, secondaryClip );
 
 		m_iClientClip = m_iClip;
+		m_iClientClip2 = secondaryClip;
 		m_iClientWeaponState = state;
 		pPlayer->m_fWeapon = TRUE;
 	}
@@ -976,14 +1217,41 @@ BOOL CBasePlayerWeapon::CanDeploy( void )
 
 BOOL CBasePlayerWeapon::DefaultDeploy( const char *szViewModel, const char *szWeaponModel, int iAnim, const char *szAnimExt, int skiplocal /* = 0 */, int body )
 {
+#if !CLIENT_DLL
+	if( !m_pPlayer )
+		return FALSE;
+	CBasePlayer *owner = m_pPlayer;
+	EHANDLE weaponHandle, ownerHandle;
+	weaponHandle = this;
+	ownerHandle = owner;
+	auto valid = [&]()
+	{
+		return UTIL_IsValidEntity( weaponHandle.Get() ) && (CBaseEntity *)weaponHandle == this &&
+			UTIL_IsValidEntity( ownerHandle.Get() ) && (CBaseEntity *)ownerHandle == owner && m_pPlayer == owner;
+	};
+	if( !valid() )
+		return FALSE;
+	const BOOL canDeploy = CanDeploy();
+	if( !valid() || !canDeploy )
+		return FALSE;
+#else
 	if( !CanDeploy() )
 		return FALSE;
+#endif
 
 	m_pPlayer->TabulateAmmo();
+#if !CLIENT_DLL
+	if( !valid() )
+		return FALSE;
+#endif
 	m_pPlayer->pev->viewmodel = MAKE_STRING( szViewModel );
 	m_pPlayer->pev->weaponmodel = MAKE_STRING( szWeaponModel );
 	strcpy( m_pPlayer->m_szAnimExtention, szAnimExt );
 	SendWeaponAnim( iAnim, skiplocal, body );
+#if !CLIENT_DLL
+	if( !valid() )
+		return FALSE;
+#endif
 
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.0f;
@@ -994,6 +1262,9 @@ BOOL CBasePlayerWeapon::DefaultDeploy( const char *szViewModel, const char *szWe
 
 BOOL CBasePlayerWeapon::DefaultReload( int iClipSize, int iAnim, float fDelay, int body )
 {
+#if !CLIENT_DLL
+	return StartReload( iClipSize, iAnim, fDelay, body, m_iClip, m_iPrimaryAmmoType );
+#else
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		return FALSE;
 
@@ -1011,7 +1282,27 @@ BOOL CBasePlayerWeapon::DefaultReload( int iClipSize, int iAnim, float fDelay, i
 
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 3.0f;
 	return TRUE;
+#endif
 }
+
+#if !CLIENT_DLL
+BOOL CBasePlayerWeapon::StartReload( int maximumClip, int animation, float delay, int body, int currentClip, int ammoType )
+{
+	if( !m_pPlayer || maximumClip <= 0 || currentClip < 0 || currentClip >= maximumClip ||
+		ammoType < 0 || ammoType >= MAX_AMMO_SLOTS || m_pPlayer->m_rgAmmo[ammoType] <= 0 ||
+		!std::isfinite( delay ) || delay < 0 )
+		return FALSE;
+	const float now = UTIL_WeaponTimeBase();
+	if( !std::isfinite( now ) || !std::isfinite( now + delay ) || !std::isfinite( now + 3.0f ) )
+		return FALSE;
+	m_pPlayer->m_flNextAttack = now + delay;
+	pev->body = body;
+	SendWeaponAnim( animation, UseDecrement() ? 1 : 0, body );
+	m_fInReload = TRUE;
+	m_flTimeWeaponIdle = now + 3.0f;
+	return TRUE;
+}
+#endif
 
 BOOL CBasePlayerWeapon::PlayEmptySound( void )
 {
@@ -1414,24 +1705,77 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 //=========================================================
 // CWeaponBox - PackWeapon: Add this weapon to the box
 //=========================================================
+CBaseEntity *CreateWeaponDropEntity( const char *name, const Vector &origin, const Vector &angles, edict_t *owner )
+{
+	const Vector spawnOrigin = origin;
+	const Vector spawnAngles = angles;
+	edict_t *entry = CREATE_NAMED_ENTITY( MAKE_STRING( name ) );
+	if( FNullEnt( entry ) || entry->free )
+		return NULL;
+	EHANDLE handle;
+	handle.Set( entry );
+	entry->v.origin = spawnOrigin;
+	entry->v.angles = spawnAngles;
+	entry->v.owner = owner;
+	const int result = DispatchSpawn( entry );
+	entry = handle.Get();
+	if( !entry )
+		return NULL;
+	if( result < 0 || !UTIL_IsValidEntity( entry ) || !GET_PRIVATE( entry ) )
+	{
+		REMOVE_ENTITY( entry );
+		return NULL;
+	}
+	return CBaseEntity::Instance( entry );
+}
+
+BOOL CBasePlayerItem::PackDrop( CWeaponBox *box )
+{
+	return box && box->PackWeapon( this );
+}
+
 BOOL CWeaponBox::PackWeapon( CBasePlayerItem *pWeapon )
 {
+	if( !pWeapon )
+		return FALSE;
+	EHANDLE boxHandle;
+	boxHandle = this;
+	EHANDLE weaponHandle;
+	weaponHandle = pWeapon;
+	auto valid = [&]()
+	{
+		return UTIL_IsValidEntity( boxHandle.Get() ) && (CBaseEntity *)boxHandle == this &&
+			UTIL_IsValidEntity( weaponHandle.Get() ) && (CBaseEntity *)weaponHandle == pWeapon;
+	};
+	if( !valid() )
+		return FALSE;
+	const int iWeaponSlot = pWeapon->iItemSlot();
+	if( !valid() || iWeaponSlot < 0 || iWeaponSlot >= MAX_ITEM_TYPES )
+		return FALSE;
 	// is one of these weapons already packed in this box?
-	if( HasWeapon( pWeapon ) )
+	if( HasWeapon( pWeapon ) || !valid() )
 	{
 		return FALSE;// box can only hold one of each weapon type
 	}
 
 	if( pWeapon->m_pPlayer )
 	{
-		if( !pWeapon->m_pPlayer->RemovePlayerItem( pWeapon, true ) )
+		CBasePlayer *owner = pWeapon->m_pPlayer;
+		EHANDLE ownerHandle;
+		ownerHandle = owner;
+		if( !UTIL_IsValidEntity( ownerHandle.Get() ) ||
+			!owner->RemovePlayerItem( pWeapon, true ) )
 		{
 			// failed to unhook the weapon from the player!
 			return FALSE;
 		}
+		if( !valid() || !UTIL_IsValidEntity( ownerHandle.Get() ) ||
+			(CBaseEntity *)ownerHandle != owner || pWeapon->m_pPlayer != owner )
+			return FALSE;
 	}
 
-	int iWeaponSlot = pWeapon->iItemSlot();
+	if( HasWeapon( pWeapon ) || !valid() )
+		return FALSE;
 
 	if( m_rgpPlayerItems[iWeaponSlot] )
 	{
@@ -1488,6 +1832,27 @@ BOOL CWeaponBox::PackAmmo( int iszName, int iCount )
 	return FALSE;
 }
 
+int CWeaponBox::PackAmmoCount( int iszName, int iCount )
+{
+	if( FStringNull( iszName ) || iCount <= 0 )
+		return 0;
+	const int capacity = MaxAmmoCarry( iszName );
+	if( capacity < 0 )
+		return 0;
+	const char *name = STRING( iszName );
+	int previous = 0;
+	for( int slot = 1; slot < MAX_AMMO_SLOTS; ++slot )
+		if( m_rgiszAmmo[slot] && !stricmp( STRING( m_rgiszAmmo[slot] ), name ) )
+			previous = m_rgAmmo[slot];
+	if( previous < 0 )
+		return 0;
+	int slot = -1;
+	GiveAmmo( iCount, name, capacity, &slot );
+	if( slot <= 0 || slot >= MAX_AMMO_SLOTS || m_rgAmmo[slot] <= previous )
+		return 0;
+	return Q_min( iCount, m_rgAmmo[slot] - previous );
+}
+
 //=========================================================
 // CWeaponBox - GiveAmmo
 //=========================================================
@@ -1532,10 +1897,28 @@ int CWeaponBox::GiveAmmo( int iCount, const char *szName, int iMax, int *pIndex/
 //=========================================================
 BOOL CWeaponBox::HasWeapon( CBasePlayerItem *pCheckItem )
 {
-	CBasePlayerItem *pItem = m_rgpPlayerItems[pCheckItem->iItemSlot()];
+	if( !pCheckItem )
+		return TRUE;
+	EHANDLE boxHandle;
+	boxHandle = this;
+	EHANDLE itemHandle;
+	itemHandle = pCheckItem;
+	if( !UTIL_IsValidEntity( boxHandle.Get() ) || !UTIL_IsValidEntity( itemHandle.Get() ) )
+		return TRUE;
+	const int slot = pCheckItem->iItemSlot();
+	if( !UTIL_IsValidEntity( boxHandle.Get() ) || (CBaseEntity *)boxHandle != this ||
+		!UTIL_IsValidEntity( itemHandle.Get() ) || (CBaseEntity *)itemHandle != pCheckItem ||
+		slot < 0 || slot >= MAX_ITEM_TYPES )
+		return TRUE;
+	CBasePlayerItem *pItem = m_rgpPlayerItems[slot];
+	int remaining = gpGlobals->maxEntities;
 
-	while( pItem )
+	while( pItem && remaining-- > 0 )
 	{
+		EHANDLE current;
+		current = pItem;
+		if( !UTIL_IsValidEntity( current.Get() ) || (CBaseEntity *)current != pItem )
+			return TRUE;
 		if( FClassnameIs( pItem->pev, STRING( pCheckItem->pev->classname ) ) )
 		{
 			return TRUE;
@@ -1543,7 +1926,7 @@ BOOL CWeaponBox::HasWeapon( CBasePlayerItem *pCheckItem )
 		pItem = pItem->m_pNext;
 	}
 
-	return FALSE;
+	return pItem != NULL;
 }
 
 //=========================================================

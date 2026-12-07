@@ -28,8 +28,52 @@
 #include "skill.h"
 #include "items.h"
 #include "gamerules.h"
+#include "saverestore.h"
 
 extern int gmsgItemPickup;
+
+TYPEDESCRIPTION CItemVital::m_SaveData[] =
+{
+	DEFINE_FIELD( CItemVital, m_iHealthCap, FIELD_INTEGER ),
+};
+
+IMPLEMENT_SAVERESTORE( CItemVital, CItem )
+
+int CItem::Restore( CRestore &restore )
+{
+	m_fPickupInProgress = FALSE;
+	return CBaseEntity::Restore( restore );
+}
+
+void CItemVital::KeyValue( KeyValueData *pkvd )
+{
+	if( !pkvd )
+		return;
+	if( !pkvd->szKeyName || !pkvd->szValue )
+	{
+		pkvd->fHandled = FALSE;
+		return;
+	}
+	if( FStrEq( pkvd->szKeyName, "healthcap" ) )
+	{
+		int value;
+		if( UTIL_ParseInteger( pkvd->szValue, &value ) )
+			m_iHealthCap = value;
+		else
+			ALERT( at_aiconsole, "Invalid item healthcap: %s\n", pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else
+		CItem::KeyValue( pkvd );
+}
+
+const char *CItemVital::PickupModel( const char *standard, const char *classic ) const
+{
+	if( pev->model && *STRING( pev->model ) )
+		return STRING( pev->model );
+	const cvar_t *mode = CVAR_GET_POINTER( "mp_classic_mode" );
+	return mode && mode->value == 1 ? classic : standard;
+}
 
 class CWorldItem : public CBaseEntity
 {
@@ -106,67 +150,118 @@ extern int gEvilImpulse101;
 
 void CItem::ItemTouch( CBaseEntity *pOther )
 {
-	// if it's not a player, ignore
-	if( !pOther->IsPlayer() )
+	if( m_fPickupInProgress || !pOther )
+		return;
+	EHANDLE itemHandle, playerHandle;
+	itemHandle = this;
+	playerHandle = pOther;
+	BOOL consumed = FALSE;
+	auto valid = [&]() {
+		if( !UTIL_IsValidEntity( itemHandle.Get() ) || (CBaseEntity *)itemHandle != this )
+			return false;
+		if( !UTIL_IsValidEntity( playerHandle.Get() ) || (CBaseEntity *)playerHandle != pOther )
+		{
+			m_fPickupInProgress = FALSE;
+			if( consumed )
+				UTIL_Remove( this );
+			return false;
+		}
+		return true;
+	};
+	if( !valid() )
+		return;
+	m_fPickupInProgress = TRUE;
+	const BOOL player = pOther->IsPlayer();
+	if( !valid() )
+		return;
+	if( !player )
 	{
+		m_fPickupInProgress = FALSE;
 		return;
 	}
-
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
-
-	// ok, a player is touching this item, but can he have it?
-	if( !g_pGameRules->CanHaveItem( pPlayer, this ) )
+	const BOOL allowed = g_pGameRules->CanHaveItem( pPlayer, this );
+	if( !valid() )
+		return;
+	if( !allowed )
 	{
-		// no? Ignore the touch.
+		m_fPickupInProgress = FALSE;
 		return;
 	}
-
-	if( MyTouch( pPlayer ) )
+	const BOOL picked = MyTouch( pPlayer );
+	consumed = picked;
+	if( !valid() )
 	{
-		SUB_UseTargets( pOther, USE_TOGGLE, 0 );
-		SetTouch( NULL );
-		
-		// player grabbed the item. 
-		g_pGameRules->PlayerGotItem( pPlayer, this );
-		if( g_pGameRules->ItemShouldRespawn( this ) == GR_ITEM_RESPAWN_YES )
-		{
-			Respawn(); 
-		}
-		else
-		{
-			UTIL_Remove( this );
-		}
+		if( UTIL_IsValidEntity( itemHandle.Get() ) && (CBaseEntity *)itemHandle == this )
+			m_fPickupInProgress = FALSE;
+		return;
 	}
-	else if( gEvilImpulse101 )
+	if( picked )
 	{
-		UTIL_Remove( this );
+		SetTouch( NULL );
+		SUB_UseTargets( pOther, USE_TOGGLE, 0 );
+		if( !valid() )
+			return;
+		g_pGameRules->PlayerGotItem( pPlayer, this );
+		if( !valid() )
+			return;
+		const int respawn = g_pGameRules->ItemShouldRespawn( this );
+		if( !valid() )
+			return;
+		if( respawn == GR_ITEM_RESPAWN_YES )
+			Respawn();
+		else
+			UTIL_Remove( this );
+	}
+	else
+	{
+		m_fPickupInProgress = FALSE;
+		if( gEvilImpulse101 )
+			UTIL_Remove( this );
 	}
 }
 
 CBaseEntity* CItem::Respawn( void )
 {
+	EHANDLE itemHandle;
+	itemHandle = this;
+	auto valid = [&]() {
+		return UTIL_IsValidEntity( itemHandle.Get() ) && (CBaseEntity *)itemHandle == this;
+	};
 	SetTouch( NULL );
 	pev->effects |= EF_NODRAW;
-
-	UTIL_SetOrigin( pev, g_pGameRules->VecItemRespawnSpot( this ) );// blip to whereever you should respawn.
-
+	const Vector spot = g_pGameRules->VecItemRespawnSpot( this );
+	if( !valid() )
+		return NULL;
+	UTIL_SetOrigin( pev, spot );
+	if( !valid() )
+		return NULL;
+	const float deadline = g_pGameRules->FlItemRespawnTime( this );
+	if( !valid() )
+		return NULL;
 	SetThink( &CItem::Materialize );
-	pev->nextthink = g_pGameRules->FlItemRespawnTime( this ); 
+	pev->nextthink = deadline;
 	return this;
 }
 
 void CItem::Materialize( void )
 {
+	m_fPickupInProgress = TRUE;
+	EHANDLE itemHandle;
+	itemHandle = this;
 	if( pev->effects & EF_NODRAW )
 	{
 		// changing from invisible state to visible.
 		EMIT_SOUND_DYN( ENT( pev ), CHAN_WEAPON, "items/suitchargeok1.wav", 1, ATTN_NORM, 0, 150 );
+		if( !UTIL_IsValidEntity( itemHandle.Get() ) || (CBaseEntity *)itemHandle != this )
+			return;
 		pev->effects &= ~EF_NODRAW;
 		pev->effects |= EF_MUZZLEFLASH;
 	}
 
 	SetTouch( &CItem::ItemTouch );
 	SetThink( NULL );
+	m_fPickupInProgress = FALSE;
 }
 
 #define SF_SUIT_SHORTLOGON		0x0001
@@ -200,17 +295,19 @@ class CItemSuit : public CItem
 
 LINK_ENTITY_TO_CLASS( item_suit, CItemSuit )
 
-class CItemBattery : public CItem
+class CItemBattery : public CItemVital
 {
 	void Spawn( void )
 	{ 
+		if( m_iHealthCap > 32767 )
+			ALERT( at_aiconsole, "Item armor healthcap exceeds signed SHORT HUD range\n" );
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_battery.mdl" );
+		SET_MODEL( ENT( pev ), PickupModel( "models/w_battery.mdl", "models/hlclassic/w_battery.mdl" ) );
 		CItem::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_battery.mdl" );
+		PRECACHE_MODEL( PickupModel( "models/w_battery.mdl", "models/hlclassic/w_battery.mdl" ) );
 		PRECACHE_SOUND( "items/gunpickup2.wav" );
 	}
 	BOOL MyTouch( CBasePlayer *pPlayer )
@@ -220,14 +317,11 @@ class CItemBattery : public CItem
 			return FALSE;
 		}
 
-		if( ( pPlayer->pev->armorvalue < MAX_NORMAL_BATTERY ) &&
-			( pPlayer->pev->weapons & ( 1 << WEAPON_SUIT ) ) )
+		const float amount = pev->health > 0 ? pev->health : gSkillData.batteryCapacity;
+		if( pPlayer->GiveArmor( amount, m_iHealthCap ) )
 		{
 			int pct;
 			char szcharge[64];
-
-			pPlayer->pev->armorvalue += gSkillData.batteryCapacity;
-			pPlayer->pev->armorvalue = Q_min( pPlayer->pev->armorvalue, MAX_NORMAL_BATTERY );
 
 			EMIT_SOUND( pPlayer->edict(), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
 

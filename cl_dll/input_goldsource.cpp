@@ -872,6 +872,8 @@ void GoldSourceInput::IN_MouseMove ( float frametime, usercmd_t *cmd)
 
 		// Apply custom mouse scaling/acceleration
 		IN_ScaleMouse( &mouse_x, &mouse_y );
+		if( gHUD.m_TouchOrbit.MouseMove( -m_yaw->value * mouse_x, m_pitch->value * mouse_y ) )
+			mouse_x = mouse_y = 0;
 
 		// add mouse X/Y movement to cmd
 		if ( (in_strafe.state & 1) || (lookstrafe->value && (in_mlook.state & 1) ))

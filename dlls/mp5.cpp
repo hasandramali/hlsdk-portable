@@ -37,6 +37,7 @@ enum mp5_e
 
 LINK_ENTITY_TO_CLASS( weapon_mp5, CMP5 )
 LINK_ENTITY_TO_CLASS( weapon_9mmAR, CMP5 )
+LINK_ENTITY_TO_CLASS( weapon_9mmar, CMP5 )
 
 //=========================================================
 //=========================================================
@@ -115,7 +116,7 @@ int CMP5::AddToPlayer( CBasePlayer *pPlayer )
 	if( CBasePlayerWeapon::AddToPlayer( pPlayer ) )
 	{
 		MESSAGE_BEGIN( MSG_ONE, gmsgWeapPickup, NULL, pPlayer->pev );
-			WRITE_BYTE( m_iId );
+			WRITE_SHORT( m_iId );
 		MESSAGE_END();
 		return TRUE;
 	}

@@ -18,6 +18,7 @@
 #pragma once
 #if !defined(GAMERULES_H)
 #define GAMERULES_H
+#include "sven_mapconfig.h"
 //#include "weapons.h"
 //#include "items.h"
 class CBasePlayerItem;
@@ -62,6 +63,8 @@ class CGameRules
 {
 public:
 	virtual ~CGameRules(){}
+	virtual void PrecacheMapEquipment() {}
+	virtual void ClearMapEquipment() {}
 
 	virtual void RefreshSkillData( void );// fill skill data struct with proper values
 	virtual void Think( void ) = 0;// GR_Think - runs every server frame, should handle any timer tasks, periodic events, etc.
@@ -262,6 +265,8 @@ class CHalfLifeMultiplay : public CGameRules
 {
 public:
 	CHalfLifeMultiplay();
+	void PrecacheMapEquipment();
+	void ClearMapEquipment() { m_MapConfig.Clear(); }
 
 	// GR_Think
 	virtual void Think( void );
@@ -358,6 +363,7 @@ public:
 protected:
 	virtual void ChangeLevel( void );
 	virtual void GoToIntermission( void );
+	CSvenMapConfig m_MapConfig;
 	float m_flIntermissionEndTime;
 	BOOL m_iEndIntermissionButtonHit;
 	void SendMOTDToClient( edict_t *client );

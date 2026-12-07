@@ -17,6 +17,7 @@
 #define GAME_H
 
 extern void GameDLLInit( void );
+int SvenDeathDropMode();
 
 extern cvar_t displaysoundlist;
 
@@ -35,6 +36,7 @@ extern cvar_t monsteryawspeedfix;
 extern cvar_t corpsephysics;
 extern cvar_t pushablemode;
 extern cvar_t forcerespawn;
+extern cvar_t respawndelay;
 extern cvar_t flashlight;
 extern cvar_t aimcrosshair;
 extern cvar_t decalfrequency;

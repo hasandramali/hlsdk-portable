@@ -629,10 +629,16 @@ class CHudTouchOrbit : public CHudBase
 public:
 	int Init( void );
 	int VidInit( void );
+	void Reset( void );
 	int Draw( float flTime );
 	int Event( int type, int finger, float x, float y, float dx, float dy );
+	void StartMouseMove( void );
+	void EndMouseMove( void );
+	bool MouseMove( float yaw, float pitch );
+	bool MouseWheel( int steps );
 	void Cancel( void );
 private:
+	void BeginSession( void );
 	int m_finger;
 	int m_lookFingers[2];
 	float m_lookX[2], m_lookY[2];
@@ -641,6 +647,8 @@ private:
 	float m_lastTap, m_downX, m_downY;
 	qboolean m_session;
 	qboolean m_locked;
+	qboolean m_mouseHeld;
+	qboolean m_mouseOwnLock;
 };
 
 //

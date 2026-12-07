@@ -20,12 +20,14 @@
 #include	"util.h"
 #include	"cbase.h"
 #include	"player.h"
+#include	"monsters.h"
 #include	"weapons.h"
 #include	"gamerules.h"
  
 #include	"skill.h"
 #include	"game.h"
 #include	"items.h"
+#include	"maprules.h"
 #if !NO_VOICEGAMEMGR
 #include	"voice_gamemgr.h"
 #endif
@@ -74,6 +76,8 @@ static CMultiplayGameMgrHelper g_GameMgrHelper;
 //*********************************************************
 CHalfLifeMultiplay::CHalfLifeMultiplay()
 {
+	if( IsCoOp() )
+		m_MapConfig.Initialize( STRING( gpGlobals->mapname ) );
 #if !NO_VOICEGAMEMGR
 	g_VoiceGameMgr.Init( &g_GameMgrHelper, gpGlobals->maxClients );
 #endif
@@ -122,6 +126,12 @@ CHalfLifeMultiplay::CHalfLifeMultiplay()
 	}
 }
 
+void CHalfLifeMultiplay::PrecacheMapEquipment()
+{
+	if( IsCoOp() )
+		m_MapConfig.Precache();
+}
+
 BOOL CHalfLifeMultiplay::ClientCommand( CBasePlayer *pPlayer, const char *pcmd )
 {
 #if !NO_VOICEGAMEMGR
@@ -137,6 +147,8 @@ void CHalfLifeMultiplay::RefreshSkillData( void )
 {
 	// load all default values
 	CGameRules::RefreshSkillData();
+	if( IsCoOp() )
+		return;
 
 	// override some values for multiplay.
 
@@ -434,6 +446,9 @@ void CHalfLifeMultiplay::ClientDisconnected( edict_t *pClient )
 
 		if( pPlayer )
 		{
+			pPlayer->m_fRevivePending = FALSE;
+			pPlayer->SetThink( NULL );
+			pPlayer->pev->nextthink = -1;
 			FireTargets( "game_playerleave", pPlayer, pPlayer, USE_TOGGLE, 0 );
 
 			// team match?
@@ -463,10 +478,14 @@ void CHalfLifeMultiplay::ClientDisconnected( edict_t *pClient )
 //=========================================================
 float CHalfLifeMultiplay::FlPlayerFallDamage( CBasePlayer *pPlayer )
 {
-	int iFallDamage = (int)falldamage.value;
+	int iFallDamage = 0;
+	if( falldamage.value > -2 && falldamage.value < 2 )
+		iFallDamage = (int)falldamage.value;
 
 	switch( iFallDamage )
 	{
+	case -1:
+		return 0;
 	case 1:
 		//progressive
 		pPlayer->m_flFallVelocity -= PLAYER_MAX_SAFE_FALL_SPEED;
@@ -484,6 +503,19 @@ float CHalfLifeMultiplay::FlPlayerFallDamage( CBasePlayer *pPlayer )
 //=========================================================
 BOOL CHalfLifeMultiplay::FPlayerCanTakeDamage( CBasePlayer *pPlayer, CBaseEntity *pAttacker )
 {
+	if( !IsCoOp() || !pAttacker )
+		return TRUE;
+
+	if( !pPlayer || ( pPlayer->pev->flags & FL_GODMODE ) )
+		return FALSE;
+
+	if( pAttacker->IsBSPModel() ||
+		( pAttacker->pev->model && ( STRING( pAttacker->pev->model ) )[0] == '*' ) )
+		return TRUE;
+
+	if( PlayerRelationship( pPlayer, pAttacker ) == GR_TEAMMATE )
+		return pPlayer == pAttacker;
+
 	return TRUE;
 }
 
@@ -508,6 +540,12 @@ void CHalfLifeMultiplay::PlayerThink( CBasePlayer *pPlayer )
 //=========================================================
 void CHalfLifeMultiplay::PlayerSpawn( CBasePlayer *pPlayer )
 {
+	if( !pPlayer )
+		return;
+	EHANDLE playerHandle;
+	playerHandle = pPlayer;
+	if( !UTIL_IsValidEntity( playerHandle.Get() ) || (CBaseEntity *)playerHandle != pPlayer )
+		return;
 	BOOL		addDefault;
 	CBaseEntity	*pWeaponEntity = NULL;
 	int 		iOldAutoWepSwitch;
@@ -519,20 +557,48 @@ void CHalfLifeMultiplay::PlayerSpawn( CBasePlayer *pPlayer )
 
 	addDefault = TRUE;
 
-	while( ( pWeaponEntity = UTIL_FindEntityByClassname( pWeaponEntity, "game_player_equip" ) ) )
+	if( IsCoOp() )
+		addDefault = UTIL_ApplySpawnEquipment( pPlayer );
+	else
 	{
-		pWeaponEntity->Touch( pPlayer );
-		addDefault = FALSE;
+		while( ( pWeaponEntity = UTIL_FindEntityByClassname( pWeaponEntity, "game_player_equip" ) ) )
+		{
+			EHANDLE equipHandle;
+			equipHandle = pWeaponEntity;
+			pWeaponEntity->Touch( pPlayer );
+			if( !UTIL_IsValidEntity( playerHandle.Get() ) || (CBaseEntity *)playerHandle != pPlayer )
+				return;
+			addDefault = FALSE;
+			if( !UTIL_IsValidEntity( equipHandle.Get() ) || (CBaseEntity *)equipHandle != pWeaponEntity )
+				break;
+		}
 	}
 
+	if( !UTIL_IsValidEntity( playerHandle.Get() ) || (CBaseEntity *)playerHandle != pPlayer )
+		return;
 	if( addDefault )
 	{
-		pPlayer->GiveNamedItem( "weapon_crowbar" );
-		pPlayer->GiveNamedItem( "weapon_9mmhandgun" );
-		pPlayer->GiveAmmo( 68, "9mm", _9MM_MAX_CARRY );// 4 full reloads
+		if( IsCoOp() )
+		{
+			m_MapConfig.Apply( pPlayer );
+			if( UTIL_IsValidEntity( playerHandle.Get() ) && (CBaseEntity *)playerHandle == pPlayer &&
+				CVAR_GET_FLOAT( "mp_nomedkit" ) == 0 )
+				pPlayer->GiveNamedItem( "weapon_medkit" );
+		}
+		else
+		{
+			pPlayer->GiveNamedItem( "weapon_crowbar" );
+			if( !UTIL_IsValidEntity( playerHandle.Get() ) || (CBaseEntity *)playerHandle != pPlayer )
+				return;
+			pPlayer->GiveNamedItem( "weapon_9mmhandgun" );
+			if( !UTIL_IsValidEntity( playerHandle.Get() ) || (CBaseEntity *)playerHandle != pPlayer )
+				return;
+			pPlayer->GiveAmmo( 68, "9mm", _9MM_MAX_CARRY );
+		}
 	}
 
-	pPlayer->m_iAutoWepSwitch = iOldAutoWepSwitch;
+	if( UTIL_IsValidEntity( playerHandle.Get() ) && (CBaseEntity *)playerHandle == pPlayer )
+		pPlayer->m_iAutoWepSwitch = iOldAutoWepSwitch;
 }
 
 //=========================================================
@@ -1029,6 +1095,11 @@ float CHalfLifeMultiplay::FlHEVChargerRechargeTime( void )
 //=========================================================
 int CHalfLifeMultiplay::DeadPlayerWeapons( CBasePlayer *pPlayer )
 {
+	if( IsCoOp() )
+	{
+		const int mode = SvenDeathDropMode();
+		return mode == 2 ? GR_PLR_DROP_GUN_ALL : mode == 1 ? GR_PLR_DROP_GUN_ACTIVE : GR_PLR_DROP_GUN_NO;
+	}
 	return GR_PLR_DROP_GUN_ACTIVE;
 }
 
@@ -1036,6 +1107,11 @@ int CHalfLifeMultiplay::DeadPlayerWeapons( CBasePlayer *pPlayer )
 //=========================================================
 int CHalfLifeMultiplay::DeadPlayerAmmo( CBasePlayer *pPlayer )
 {
+	if( IsCoOp() )
+	{
+		const int mode = SvenDeathDropMode();
+		return mode == 2 ? GR_PLR_DROP_AMMO_ALL : mode == 1 ? GR_PLR_DROP_AMMO_ACTIVE : GR_PLR_DROP_AMMO_NO;
+	}
 	return GR_PLR_DROP_AMMO_ACTIVE;
 }
 
@@ -1054,7 +1130,22 @@ edict_t *CHalfLifeMultiplay::GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 //=========================================================
 int CHalfLifeMultiplay::PlayerRelationship( CBaseEntity *pPlayer, CBaseEntity *pTarget )
 {
-	// half life deathmatch has only enemies
+	if( IsCoOp() && pPlayer && pTarget )
+	{
+		const int playerClass = pPlayer->Classify();
+		const int targetClass = pTarget->Classify();
+		if( playerClass == targetClass )
+			return GR_TEAMMATE;
+		if( pTarget->pev->flags & FL_NOTARGET )
+			return GR_NOTTEAMMATE;
+
+		CBaseMonster *pMonster = pPlayer->MyMonsterPointer();
+		if( pMonster && playerClass >= CLASS_NONE && playerClass <= CLASS_ALIEN_BIOWEAPON &&
+			targetClass >= CLASS_NONE && targetClass <= CLASS_ALIEN_BIOWEAPON &&
+			pMonster->IRelationship( pTarget ) <= R_AL )
+			return GR_TEAMMATE;
+	}
+
 	return GR_NOTTEAMMATE;
 }
 

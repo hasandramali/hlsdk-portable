@@ -4,6 +4,7 @@
 #include "ammohistory.h"
 #include "sven_ui.h"
 #include "sven_ui_protocol.h"
+#include "sven_ui_controls.h"
 #include "triangleapi.h"
 #include "com_model.h"
 #include "event_api.h"
@@ -257,7 +258,8 @@ static int cameraSprite;
 static bool keyboard;
 static bool uiCaptured;
 static int dragFinger=-1;
-static int fingers[4] = {-1,-1,-1,-1};
+static SvenUI::TouchControls cameraControls;
+static bool physicalCameraKeys[103];
 
 static std::vector<std::string> tracks;
 static int trackIndex;
@@ -342,6 +344,13 @@ static void CameraKey(int key,bool down)
  camera.keys[key]=down;
  char command[48]; snprintf(command,sizeof(command),"cam_key %d %d",down?1:0,key); Server(command);
 }
+static void ReleaseCameraInput()
+{
+ for(int index=0;index<3;++index) MouseButton(index,false);
+ for(int key=0;key<103;++key) { physicalCameraKeys[key]=false; CameraKey(key,false); }
+ cameraControls.Release();
+ dragFinger=-1;
+}
 static void Motion(float x,float y)
 {
  if(!SvenUI_CameraInputActive()) return;
@@ -357,10 +366,8 @@ void SvenUI_SuspendCamera(bool suspended)
  suspended=suspended && camera.active;
  if(cameraSuspended==suspended) return;
  if(suspended) {
-  for(int i=0;i<3;++i) MouseButton(i,false);
-  for(int i=0;i<103;++i) CameraKey(i,false);
+  ReleaseCameraInput();
   SvenUI_CloseKeyboard();
-  dragFinger=-1; for(int i=0;i<4;++i) fingers[i]=-1;
  }
  cameraSuspended=suspended;
  gEngfuncs.Cvar_SetValue("cl_sven_camera_mouse",SvenUI_CameraInputActive()?1:0);
@@ -453,7 +460,7 @@ void SvenUI_ExitCamera()
  float now=gEngfuncs.GetClientTime();
  if(camera.exiting && now>=lastExitRequest && now-lastExitRequest<.25f) return;
  lastExitRequest=now;
- for(int i=0;i<3;++i) MouseButton(i,false);
+ ReleaseCameraInput();
  // Escape is also delivered to map scripts. Do not locally dismiss the camera:
  // CameraMouse(0) is the authoritative acknowledgement from trigger_camera.
  CameraKey(69,true); CameraKey(69,false);
@@ -464,6 +471,7 @@ void SvenUI_ExitCamera()
 #if USE_VGUI
 #include "vgui_TeamFortressViewport.h"
 #include <VGUI_KeyCode.h>
+#include <VGUI_Font.h>
 #include <VGUI_MouseCode.h>
 #include <VGUI_SurfaceBase.h>
 #include <VGUI_Bitmap.h>
@@ -640,19 +648,44 @@ static int CameraHeight()
  vgui::Panel *root=gEngfuncs.VGui_GetPanel ? (vgui::Panel *)gEngfuncs.VGui_GetPanel() : NULL;
  return height>0 ? height : root ? root->getTall() : ScreenHeight;
 }
+static bool TouchCameraKey(int key)
+{
+ if(!cameraControls.enabled) return false;
+ typedef SvenUI::TouchControls Controls;
+ switch(key) {
+ case vgui::KEY_W: return cameraControls.direction==Controls::Up;
+ case vgui::KEY_S: return cameraControls.direction==Controls::Down;
+ case vgui::KEY_D: return cameraControls.direction==Controls::Right;
+ case vgui::KEY_A: return cameraControls.direction==Controls::Left;
+ case vgui::KEY_LCONTROL: return cameraControls.fingers[Controls::Control]>=0;
+ case vgui::KEY_SPACE: return cameraControls.fingers[Controls::Space]>=0;
+ case vgui::KEY_E: return cameraControls.fingers[Controls::Use]>=0;
+ default: return false;
+ }
+}
+static void SyncCameraKeys()
+{
+ for(int key=0;key<103;++key) CameraKey(key,physicalCameraKeys[key] || TouchCameraKey(key));
+}
+static void PhysicalCameraKey(int key,bool down)
+{
+ if(!SvenUI_CameraInputActive() || key<0 || key>=103) return;
+ physicalCameraKeys[key]=down;
+ CameraKey(key,down || TouchCameraKey(key));
+}
 class CameraInput: public vgui::InputSignal
 {
 public:
- void cursorMoved(int x,int y,vgui::Panel *) { if(dragFinger<0 && fingers[0]<0 && fingers[1]<0 && fingers[2]<0 && fingers[3]<0) Motion((float)x/CameraWidth(),(float)y/CameraHeight()); }
+ void cursorMoved(int x,int y,vgui::Panel *) { if(dragFinger<0 && !cameraControls.Busy()) Motion((float)x/CameraWidth(),(float)y/CameraHeight()); }
  void cursorEntered(vgui::Panel *) {}
  void cursorExited(vgui::Panel *) {}
  void mousePressed(vgui::MouseCode c,vgui::Panel *) { MouseButton(c,true); }
  void mouseDoublePressed(vgui::MouseCode c,vgui::Panel *) { MouseButton(c,true); }
  void mouseReleased(vgui::MouseCode c,vgui::Panel *) { MouseButton(c,false); }
  void mouseWheeled(int d,vgui::Panel *) { Mouse(d,5); }
- void keyPressed(vgui::KeyCode c,vgui::Panel *) { if(c==vgui::KEY_ESCAPE) SvenUI_ExitCamera(); else CameraKey(c,true); }
+ void keyPressed(vgui::KeyCode c,vgui::Panel *) { if(c==vgui::KEY_ESCAPE) SvenUI_ExitCamera(); else PhysicalCameraKey(c,true); }
  void keyTyped(vgui::KeyCode,vgui::Panel *) {}
- void keyReleased(vgui::KeyCode c,vgui::Panel *) { CameraKey(c,false); }
+ void keyReleased(vgui::KeyCode c,vgui::Panel *) { PhysicalCameraKey(c,false); }
  void keyFocusTicked(vgui::Panel *) {}
 };
 class CameraPanel: public CMenuPanel
@@ -681,23 +714,43 @@ public:
  {
   if(gMobileEngfuncs) {
    DrawControl("MOUSE1",0); DrawControl("MOUSE2",1); DrawControl(keyboard?"KEYBOARD ON":"KEYBOARD",2); DrawControl(camera.exiting?"EXIT ...":"EXIT",3);
+   DrawControl("INPT",SvenUI::TouchControls::Input);
+   if(cameraControls.enabled) {
+    DrawControl("CTRL",SvenUI::TouchControls::Control);
+    DrawControl("SPACE",SvenUI::TouchControls::Space);
+    DrawControl("E",SvenUI::TouchControls::Use);
+    DrawPad();
+   }
   }
   cursor.setPos(camera.x*CameraWidth(),camera.y*CameraHeight()); cursor.doPaint(this);
  }
  static void Bounds(int i,int &x,int &y,int &w,int &h)
  {
-  // controls.json (scale 130): preserve corner anchors and square mouse buttons.
-  float scale=CameraHeight()/480.f;
-  if(i<2) { w=h=145.45454f*scale; x=i*(w+4*scale); y=.00589054f*CameraHeight(); }
-  else if(i==2) { w=104*scale; h=39*scale; x=.98970854f*CameraWidth()-w; y=.01509316f*CameraHeight(); }
-  else { w=h=65*scale; x=.9760203f*CameraWidth()-w; y=CameraHeight()-h; }
+  SvenUI::TouchControls::Bounds(i,CameraWidth(),CameraHeight(),x,y,w,h);
  }
- void DrawControl(const char *s,int i)
+ void DrawButton(const char *text,int x,int y,int wide,int tall,bool pressed)
  {
-  int x,y,w,h; Bounds(i,x,y,w,h);
-  drawSetColor(0,0,0,178); drawFilledRect(x,y,x+w,y+h);
-  int tw=0,th=0; gEngfuncs.pfnDrawConsoleStringLen(s,&tw,&th);
-  gEngfuncs.pfnDrawSetTextColor(1,1,1); gEngfuncs.pfnDrawConsoleString(x+(w-tw)/2,y+(h-th)/2,(char *)s);
+  drawSetColor(0,0,0,pressed?100:178); drawFilledRect(x,y,x+wide,y+tall);
+  vgui::Font *font=vgui::App::getInstance()->getScheme()->getFont(vgui::Scheme::sf_primary3);
+  if(!font) return;
+  int textWidth=0,textHeight=0; font->getTextSize(text,textWidth,textHeight);
+  drawSetTextFont(font); drawSetTextColor(255,255,255,28);
+  drawPrintText(x+(wide-textWidth)/2,y+(tall-textHeight)/2,text,strlen(text));
+ }
+ void DrawControl(const char *text,int control)
+ {
+  int x,y,wide,tall; Bounds(control,x,y,wide,tall);
+  bool pressed=control==SvenUI::TouchControls::Input ? cameraControls.enabled : cameraControls.fingers[control]>=0;
+  DrawButton(text,x,y,wide,tall,pressed);
+ }
+ void DrawPad()
+ {
+  int x,y,wide,tall; Bounds(SvenUI::TouchControls::Pad,x,y,wide,tall);
+  int cell=wide/3;
+  DrawButton("W",x+cell,y,cell,cell,cameraControls.direction==SvenUI::TouchControls::Up);
+  DrawButton("S",x+cell,y+2*cell,cell,cell,cameraControls.direction==SvenUI::TouchControls::Down);
+  DrawButton("D",x+2*cell,y+cell,cell,cell,cameraControls.direction==SvenUI::TouchControls::Right);
+  DrawButton("A",x,y+cell,cell,cell,cameraControls.direction==SvenUI::TouchControls::Left);
  }
 };
 void SvenUI_RefreshCursor()
@@ -738,13 +791,15 @@ static int CameraMessage(const char *,int size,void *data)
 #if USE_VGUI
  if(!gViewPort) return 0;
  if(!mode) {
+  ReleaseCameraInput(); cameraControls.enabled=false;
   camera=SvenUI::Camera(); cameraSuspended=false; cameraSprite=0;
-  SvenUI_CloseKeyboard(); dragFinger=-1; for(int i=0;i<4;++i) fingers[i]=-1;
+  SvenUI_CloseKeyboard();
   gEngfuncs.Cvar_SetValue("cl_sven_camera_mouse",0);
   if(gMobileEngfuncs) gMobileEngfuncs->pfnTouchSetClientOnly(false);
   CloseMenu(25); gViewPort->UpdateCursorState();
  } else {
   if(!camera.active) {
+   ReleaseCameraInput(); cameraControls.enabled=false;
    gViewPort->HideVGUIMenu(); camera=SvenUI::Camera(); camera.active=true;
    // Key-up events belong to the panel now: release gameplay bindings first.
    gEngfuncs.pfnClientCmd("-forward;-back;-moveleft;-moveright;-left;-right;-lookup;-lookdown;-attack;-attack2;-jump;-duck;-use;-speed;-strafe;-klook\n");
@@ -876,8 +931,9 @@ void SvenUI_CloseKeyboard()
 }
 void SvenUI_Reset(bool preserveMaps)
 {
+ ReleaseCameraInput(); cameraControls.enabled=false;
  camera=SvenUI::Camera(); cameraSuspended=false; cameraSprite=0; SvenUI_Capture(false); mapEntities.clear(); items.clear(); if(!preserveMaps) maps.clear(); voteEnd=0; Refresh();
- SvenUI_CloseKeyboard(); dragFinger=-1; for(int i=0;i<4;++i) fingers[i]=-1;
+ SvenUI_CloseKeyboard();
  gEngfuncs.Cvar_SetValue("cl_sven_camera_mouse",0);
  if(gMobileEngfuncs) gMobileEngfuncs->pfnTouchSetClientOnly(false);
 #if USE_VGUI
@@ -901,22 +957,29 @@ extern "C" int DLLEXPORT IN_ClientTouchEvent(int type,int finger,float x,float y
 #if USE_VGUI
  if(type==0) { // event_down
   int hit=-1;
-  for(int i=0;i<4;++i) { int bx,by,bw,bh; CameraPanel::Bounds(i,bx,by,bw,bh);
+  for(int i=0;i<SvenUI::TouchControls::Count;++i) { int bx,by,bw,bh;
+   if(!cameraControls.Visible(i)) continue;
+   CameraPanel::Bounds(i,bx,by,bw,bh);
    if(x*CameraWidth()>=bx && x*CameraWidth()<bx+bw && y*CameraHeight()>=by && y*CameraHeight()<by+bh) {hit=i;break;}
   }
   if(hit<0 && dragFinger<0) dragFinger=finger;
-  if(hit>=0 && fingers[hit]<0) {
-   fingers[hit]=finger;
+  if(cameraControls.Press(hit,finger)) {
    if(hit<2) MouseButton(hit,true);
    else if(hit==2 && gMobileEngfuncs) {keyboard=!keyboard;gMobileEngfuncs->pfnEnableTextInput(keyboard);}
    else if(hit==3) SvenUI_ExitCamera();
   }
  } else if(type==1) { // event_up
   if(dragFinger==finger) dragFinger=-1;
-  for(int i=0;i<4;++i) if(fingers[i]==finger) {if(i<2) MouseButton(i,false);fingers[i]=-1;}
+  for(int i=0;i<2;++i) if(cameraControls.fingers[i]==finger) MouseButton(i,false);
+  cameraControls.Lift(finger);
  } else {
   if(dragFinger==finger) Motion(camera.x+dx,camera.y+dy);
  }
+ if(cameraControls.fingers[SvenUI::TouchControls::Pad]==finger) {
+  int bx,by,bw,bh; CameraPanel::Bounds(SvenUI::TouchControls::Pad,bx,by,bw,bh);
+  if(bw>0 && bh>0) cameraControls.MovePad(2*(x*CameraWidth()-bx)/bw-1,2*(y*CameraHeight()-by)/bh-1);
+ }
+ SyncCameraKeys();
 #endif
  return 1;
 }
@@ -1025,7 +1088,8 @@ int CHudEsfCrosshair::Draw( float flTime )
 #define TOUCH_ORBIT_ACCEL 400.0f
 #define TOUCH_ORBIT_GAIN_MAX 5.0f
 #define TOUCH_ORBIT_DOUBLE_TAP 0.8f
-#define TOUCH_ORBIT_LOCK_OFFSET -15.0f
+#define TOUCH_ORBIT_LOCK_OFFSET -16.0f
+#define TOUCH_ORBIT_LOCK_ALPHA 100
 
 int CHudTouchOrbit::Init( void )
 {
@@ -1034,6 +1098,8 @@ int CHudTouchOrbit::Init( void )
  m_finger = -1;
  m_session = false;
  m_locked = false;
+ m_mouseHeld = false;
+ m_mouseOwnLock = false;
  m_restoreAt = 0.0f;
  m_lastTap = -1.0f;
  m_lookFingers[0] = m_lookFingers[1] = -1;
@@ -1042,6 +1108,67 @@ int CHudTouchOrbit::Init( void )
 int CHudTouchOrbit::VidInit( void )
 {
  return 1;
+}
+void CHudTouchOrbit::Reset( void )
+{
+ Cancel();
+}
+void CHudTouchOrbit::BeginSession( void )
+{
+ if( !m_session )
+ {
+  m_baseYaw = gEngfuncs.pfnGetCvarFloat( "cam_idealyaw" );
+  m_basePitch = gEngfuncs.pfnGetCvarFloat( "cam_idealpitch" );
+  m_baseDist = gEngfuncs.pfnGetCvarFloat( "cam_idealdist" );
+  m_baseOffsetZ = gEngfuncs.pfnGetCvarFloat( "cam_zoffset" );
+ }
+ m_session = true;
+ m_restoreAt = 0.0f;
+}
+void CHudTouchOrbit::StartMouseMove( void )
+{
+ if( !CL_IsThirdPerson() || SvenUI_Capturing() || gHUD.m_iIntermission || m_mouseHeld )
+  return;
+ BeginSession();
+ m_mouseHeld = true;
+ m_mouseOwnLock = !m_locked;
+ m_locked = true;
+ m_lastTap = -1.0f;
+ gEngfuncs.Cvar_SetValue( "cam_zoffset", TOUCH_ORBIT_LOCK_OFFSET );
+}
+void CHudTouchOrbit::EndMouseMove( void )
+{
+ if( !m_mouseHeld ) return;
+ m_mouseHeld = false;
+ if( m_mouseOwnLock )
+ {
+  m_locked = false;
+  m_restoreAt = gEngfuncs.GetClientTime() + TOUCH_ORBIT_REVERT_TIME;
+ }
+ m_mouseOwnLock = false;
+ m_lastTap = -1.0f;
+}
+bool CHudTouchOrbit::MouseMove( float yaw, float pitch )
+{
+ if( !CL_IsThirdPerson() )
+ {
+  if( m_session ) Cancel();
+  return false;
+ }
+ if( !m_locked || SvenUI_Capturing() || gHUD.m_iIntermission ) return false;
+ if( !std::isfinite( yaw ) || !std::isfinite( pitch ) ) return true;
+ gEngfuncs.Cvar_SetValue( "cam_idealyaw", gEngfuncs.pfnGetCvarFloat( "cam_idealyaw" ) + yaw );
+ float nextPitch = gEngfuncs.pfnGetCvarFloat( "cam_idealpitch" ) + pitch;
+ gEngfuncs.Cvar_SetValue( "cam_idealpitch", Q_max( -90.0f, Q_min( 90.0f, nextPitch ) ) );
+ return true;
+}
+bool CHudTouchOrbit::MouseWheel( int steps )
+{
+ if( !CL_IsThirdPerson() || !m_locked || SvenUI_Capturing() || gHUD.m_iIntermission ) return false;
+ if( !steps ) return true;
+ float distance = gEngfuncs.pfnGetCvarFloat( "cam_idealdist" ) - steps * 10.0f;
+ gEngfuncs.Cvar_SetValue( "cam_idealdist", Q_max( -150.0f, Q_min( 150.0f, distance ) ) );
+ return true;
 }
 static void TouchOrbitRect( float &x0, float &y0, float &x1, float &y1 )
 {
@@ -1063,10 +1190,10 @@ int CHudTouchOrbit::Draw( float flTime )
   int y = (int)( y0 * ScreenHeight );
   int w = (int)( ( x1 - x0 ) * ScreenWidth );
   int h = (int)( ( y1 - y0 ) * ScreenHeight );
-  FillRGBA( x, y, w, 2, 255, 180, 32, 128 );
-  FillRGBA( x, y + h - 2, w, 2, 255, 180, 32, 128 );
-  FillRGBA( x, y, 2, h, 255, 180, 32, 128 );
-  FillRGBA( x + w - 2, y, 2, h, 255, 180, 32, 128 );
+  FillRGBA( x, y, w, 2, 255, 180, 32, TOUCH_ORBIT_LOCK_ALPHA );
+  FillRGBA( x, y + h - 2, w, 2, 255, 180, 32, TOUCH_ORBIT_LOCK_ALPHA );
+  FillRGBA( x, y, 2, h, 255, 180, 32, TOUCH_ORBIT_LOCK_ALPHA );
+  FillRGBA( x + w - 2, y, 2, h, 255, 180, 32, TOUCH_ORBIT_LOCK_ALPHA );
  }
  // Fully invisible by request (opacity fully down), but the pending 7s
  // restore still runs here. Touches keep working (see Event); the center
@@ -1143,17 +1270,9 @@ int CHudTouchOrbit::Event( int type, int finger, float x, float y, float dx, flo
   m_finger = finger;
   m_downX = x;
   m_downY = y;
-  if( !m_session )
-  {
-   m_baseYaw = gEngfuncs.pfnGetCvarFloat( "cam_idealyaw" );
-   m_basePitch = gEngfuncs.pfnGetCvarFloat( "cam_idealpitch" );
-   m_baseDist = gEngfuncs.pfnGetCvarFloat( "cam_idealdist" );
-   m_baseOffsetZ = gEngfuncs.pfnGetCvarFloat( "cam_zoffset" );
-  }
-  m_session = true;
-  m_restoreAt = 0.0f;
+  BeginSession();
   float now = gEngfuncs.GetClientTime();
-  if( m_lastTap >= 0.0f && now - m_lastTap <= TOUCH_ORBIT_DOUBLE_TAP )
+  if( !m_mouseHeld && m_lastTap >= 0.0f && now - m_lastTap <= TOUCH_ORBIT_DOUBLE_TAP )
   {
    m_locked = !m_locked;
    m_lastTap = -1.0f;
@@ -1215,6 +1334,8 @@ void CHudTouchOrbit::Cancel( void )
  }
  m_session = false;
  m_locked = false;
+ m_mouseHeld = false;
+ m_mouseOwnLock = false;
  m_restoreAt = 0.0f;
  m_finger = -1;
  m_lastTap = -1.0f;
@@ -1432,6 +1553,7 @@ void SvenUI_Shutdown()
 
 void SvenUI_VidInit()
 {
+ ReleaseCameraInput();
 #if USE_VGUI
  if(cameraPanel) cameraPanel->setSize(CameraWidth(),CameraHeight());
  if(camera.active && gViewPort) { gViewPort->ShowVGUIMenu(25); SvenUI_RefreshCursor(); }

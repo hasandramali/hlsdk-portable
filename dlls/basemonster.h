@@ -122,12 +122,34 @@ public:
 	virtual int BloodColor( void ) { return m_bloodColor; }
 
 	virtual CBaseMonster *MyMonsterPointer( void ) { return this; }
+	void CaptureMaxHealth( void );
 	virtual void Look( int iDistance );// basic sight function for monsters
 	virtual void RunAI( void );// core ai function!	
 	void Listen( void );
 
 	virtual BOOL IsAlive( void ) { return ( pev->deadflag != DEAD_DEAD ); }
 	virtual BOOL ShouldFadeOnDeath( void );
+	BOOL m_fMonsterReviveSnapshot;
+	BOOL m_fNotRevivable;
+	BOOL m_fMonsterRevivePending;
+	float m_flMonsterReviveHealth;
+	float m_flMonsterReviveStarted;
+	float m_flMonsterReviveRenderAmount;
+	float m_flMonsterCorpseNextThink;
+	int m_iMonsterReviveRenderMode;
+	int m_iMonsterReviveRenderFx;
+	Vector m_vecMonsterReviveRenderColor;
+	Vector m_vecMonsterReviveMins;
+	Vector m_vecMonsterReviveMaxs;
+	BASEPTR m_pfnMonsterCorpseThink;
+	void ResetMonsterRevival();
+	void CaptureMonsterRevivalState();
+	BOOL MonsterRevivalStateValid();
+	BOOL CanBeginMonsterRevival();
+	BOOL BeginMonsterRevival();
+	void CancelMonsterRevival();
+	void EXPORT MonsterReviveThink();
+	void MedicForgetProvocation();
 
 	// Basic Monster AI functions
 	virtual float ChangeYaw( int yawSpeed );

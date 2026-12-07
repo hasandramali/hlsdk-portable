@@ -17,6 +17,7 @@
 #include "cl_util.h"
 #include "cl_entity.h"
 #include "camera.h"
+#include "keydefs.h"
 extern "C"
 {
 #include "kbutton.h"
@@ -391,6 +392,9 @@ Return 1 to allow engine to process the key, otherwise, act on it as needed
 int DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBinding )
 {
 	if( SvenUI_CameraInputActive() ) return SvenUI_Key(down,keynum);
+	if( ( keynum == K_MWHEELUP || keynum == K_MWHEELDOWN ) &&
+		gHUD.m_TouchOrbit.MouseWheel( down ? ( keynum == K_MWHEELUP ? 1 : -1 ) : 0 ) )
+		return 0;
 #if USE_VGUI
 	if (gViewPort)
 		return gViewPort->KeyInput(down, keynum, pszCurrentBinding);

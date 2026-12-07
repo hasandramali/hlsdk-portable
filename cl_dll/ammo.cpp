@@ -1334,7 +1334,9 @@ int CHudAmmo::MsgFunc_CurWeapon( const char *pszName, int iSize, void *pbuf )
 		SetCrosshair( 0, nullrc, 0, 0, 0 );
 		// Clear out the weapon so we don't keep drawing the last active weapon's ammo. - Solokiller
 		m_pWeapon = 0;
-		return 0;
+		if( iId == -1 && g_iUser1 != OBS_IN_EYE )
+			gpActiveSel = NULL;
+		return iId == -1;
 	}
 
 	if( g_iUser1 != OBS_IN_EYE )

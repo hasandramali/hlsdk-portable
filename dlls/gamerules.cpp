@@ -317,6 +317,12 @@ CGameRules *InstallGameRules( void )
 	SERVER_COMMAND( "exec game.cfg\n" );
 	SERVER_EXECUTE();
 
+	if( gpGlobals->coop )
+	{
+		g_teamplay = 0;
+		return new CHalfLifeMultiplay;
+	}
+
 	if( !gpGlobals->deathmatch )
 	{
 		// generic half-life

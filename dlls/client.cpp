@@ -39,6 +39,8 @@
 #include "usercmd.h"
 #include "netadr.h"
 #include "pm_shared.h"
+#include "sven_shockrifle_effects.h"
+#include <cmath>
 
 extern DLL_GLOBAL ULONG		g_ulModelIndexPlayer;
 extern DLL_GLOBAL BOOL		g_fGameOver;
@@ -161,9 +163,16 @@ GLOBALS ASSUMED SET:  g_ulModelIndexPlayer
 */
 void ClientKill( edict_t *pEntity )
 {
+	if( !pEntity )
+		return;
 	entvars_t *pev = &pEntity->v;
 
-	CBasePlayer *pl = (CBasePlayer*)CBasePlayer::Instance( pev );
+	CBaseEntity *entity = CBaseEntity::Instance( pev );
+	if( !entity || !entity->IsPlayer() )
+		return;
+	CBasePlayer *pl = static_cast<CBasePlayer *>( entity );
+	if( !pl->IsAlive() || pl->IsObserver() )
+		return;
 
 	if( pl->m_fNextSuicideTime > gpGlobals->time )
 		return;  // prevent suiciding too ofter
@@ -171,7 +180,7 @@ void ClientKill( edict_t *pEntity )
 	pl->m_fNextSuicideTime = gpGlobals->time + 1.0f;  // don't let them suicide for 5 seconds after suiciding
 
 	// have the player kill themself
-	pev->health = 0;
+	pev->health = -10;
 	pl->Killed( pev, GIB_NEVER );
 
 	//pev->modelindex = g_ulModelIndexPlayer;
@@ -707,6 +716,8 @@ static int g_serveractive = 0;
 
 void ServerDeactivate( void )
 {
+	SvenResetShockRifleEffects();
+	ClearMultiDamage();
 	//ALERT( at_console, "ServerDeactivate()\n" );
 
 	// It's possible that the engine will call this function more times than is necessary
@@ -717,6 +728,8 @@ void ServerDeactivate( void )
 	}
 
 	g_serveractive = 0;
+	if( g_pGameRules )
+		g_pGameRules->ClearMapEquipment();
 
 	// Peform any shutdown operations here...
 	//
@@ -724,6 +737,8 @@ void ServerDeactivate( void )
 
 void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 {
+	SvenResetShockRifleEffects();
+	ClearMultiDamage();
 	int		i;
 	CBaseEntity	*pClass;
 
@@ -1637,60 +1652,128 @@ void RegisterEncoders( void )
 
 int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 {
+	if( !info )
+		return 0;
 	memset( info, 0, MAX_WEAPONS * sizeof(weapon_data_t) );
 #if CLIENT_WEAPONS
-	int i;
-	weapon_data_t *item;
-	entvars_t *pev = &player->v;
-	CBasePlayer *pl = (CBasePlayer *)CBasePlayer::Instance( pev );
-	CBasePlayerWeapon *gun;
-
-	if( !pl )
+	if( !UTIL_IsValidEntity( player ) || !GET_PRIVATE( player ) )
 		return 1;
-
-	// go through all of the weapons and make a list of the ones to pack
-	for( i = 0; i < MAX_ITEM_TYPES; i++ )
+	EHANDLE playerHandle;
+	playerHandle.Set( player );
+	CBasePlayer *pl = (CBasePlayer *)CBaseEntity::Instance( player );
+	if( !pl || !pl->IsPlayer() )
+		return 1;
+	auto playerValid = [&]()
 	{
-		if( pl->m_rgpPlayerItems[i] )
+		return UTIL_IsValidEntity( playerHandle.Get() ) && (CBaseEntity *)playerHandle == pl;
+	};
+	auto reject = [&]()
+	{
+		memset( info, 0, MAX_WEAPONS * sizeof(weapon_data_t) );
+		return 1;
+	};
+	auto timer = []( float value )
+	{
+		return std::isfinite( value ) ? Q_max( value, -0.001f ) : -0.001f;
+	};
+	if( !playerValid() )
+		return 1;
+	EHANDLE packed[MAX_WEAPONS] = {};
+	EHANDLE seenHandles[MAX_WEAPONS] = {};
+	CBasePlayerItem *seenItems[MAX_WEAPONS] = {};
+	int seenCount = 0;
+	int remaining = Q_min( gpGlobals->maxEntities, MAX_WEAPONS );
+	for( int slot = 0; slot < MAX_ITEM_TYPES; ++slot )
+	{
+		CBasePlayerItem *current = pl->m_rgpPlayerItems[slot];
+		while( current )
 		{
-			// there's a weapon here. Should I pack it?
-			CBasePlayerItem *pPlayerItem = pl->m_rgpPlayerItems[i];
-
-			while( pPlayerItem )
+			if( remaining-- <= 0 )
+				return reject();
+			for( int index = 0; index < seenCount; ++index )
+				if( seenItems[index] == current )
+					return reject();
+			EHANDLE currentHandle;
+			currentHandle = current;
+			auto currentValid = [&]()
 			{
-				gun = (CBasePlayerWeapon *)pPlayerItem->GetWeaponPtr();
-				if( gun && gun->UseDecrement() )
+				return playerValid() && UTIL_IsValidEntity( currentHandle.Get() ) &&
+					(CBaseEntity *)currentHandle == current && current->m_pPlayer == pl;
+			};
+			if( !currentValid() )
+				return reject();
+			seenItems[seenCount] = current;
+			seenHandles[seenCount++] = current;
+			EHANDLE nextHandle;
+			nextHandle = current->m_pNext;
+			const BOOL hadNext = current->m_pNext != NULL;
+			CBasePlayerWeapon *gun = (CBasePlayerWeapon *)current->GetWeaponPtr();
+			if( !currentValid() || (gun && gun != current) )
+				return reject();
+			const BOOL predicted = gun && gun->UseDecrement();
+			if( !currentValid() )
+				return reject();
+			if( predicted )
+			{
+				ItemInfo metadata = {};
+				const int registered = gun->GetItemInfo( &metadata );
+				if( !currentValid() )
+					return reject();
+				if( registered && metadata.iId > 0 && metadata.iId < MAX_WEAPONS && metadata.iId == gun->m_iId )
 				{
-					ItemInfo II = {0};
-					// Get The ID.
-					gun->GetItemInfo( &II );
-
-					if( II.iId >= 0 && II.iId < MAX_WEAPONS )
-					{
-						item = &info[II.iId];
-					 	
-						item->m_iId			= II.iId;
-						item->m_iClip			= gun->m_iClip;
-
-						item->m_flTimeWeaponIdle	= Q_max( gun->m_flTimeWeaponIdle, -0.001f );
-						item->m_flNextPrimaryAttack	= Q_max( gun->m_flNextPrimaryAttack, -0.001f );
-						item->m_flNextSecondaryAttack	= Q_max( gun->m_flNextSecondaryAttack, -0.001f );
-						item->m_fInReload		= gun->m_fInReload;
-						item->m_fInSpecialReload	= gun->m_fInSpecialReload;
-						item->fuser1			= Q_max( gun->pev->fuser1, -0.001f );
-						item->fuser2			= gun->m_flStartThrow;
-						item->fuser3			= gun->m_flReleaseThrow;
-						item->iuser1			= gun->m_chargeReady;
-						item->iuser2			= gun->m_fInAttack;
-						item->iuser3			= gun->m_fireState;
-
-						//item->m_flPumpTime		= max( gun->m_flPumpTime, -0.001 );
-					}
+					if( packed[metadata.iId].Get() )
+						return reject();
+					const int zoom = gun->GetWeaponZoomState();
+					if( !currentValid() )
+						return reject();
+					weapon_data_t item = {};
+					item.m_iId = metadata.iId;
+					item.m_iClip = gun->m_iClip;
+					item.m_flTimeWeaponIdle = timer( gun->m_flTimeWeaponIdle );
+					item.m_flNextPrimaryAttack = timer( gun->m_flNextPrimaryAttack );
+					item.m_flNextSecondaryAttack = timer( gun->m_flNextSecondaryAttack );
+					item.m_fInReload = gun->m_fInReload;
+					item.m_fInSpecialReload = gun->m_fInSpecialReload;
+					item.m_fInZoom = zoom;
+					gun->GetWeaponPredictionData( &item );
+					if( !currentValid() || gun->m_iId != metadata.iId || item.m_iId != metadata.iId )
+						return reject();
+					item.m_flTimeWeaponIdle = timer( item.m_flTimeWeaponIdle );
+					item.m_flNextPrimaryAttack = timer( item.m_flNextPrimaryAttack );
+					item.m_flNextSecondaryAttack = timer( item.m_flNextSecondaryAttack );
+					item.fuser1 = timer( item.fuser1 );
+					info[metadata.iId] = item;
+					packed[metadata.iId] = gun;
 				}
-				pPlayerItem = pPlayerItem->m_pNext;
 			}
+			if( hadNext && (!UTIL_IsValidEntity( nextHandle.Get() ) || !(CBaseEntity *)nextHandle) )
+				return reject();
+			current = hadNext ? (CBasePlayerItem *)(CBaseEntity *)nextHandle : NULL;
 		}
 	}
+	BOOL owned[MAX_WEAPONS] = {};
+	remaining = Q_min( gpGlobals->maxEntities, MAX_WEAPONS );
+	for( int slot = 0; slot < MAX_ITEM_TYPES; ++slot )
+	{
+		for( CBasePlayerItem *current = pl->m_rgpPlayerItems[slot]; current; current = current->m_pNext )
+		{
+			if( remaining-- <= 0 )
+				return reject();
+			int index = 0;
+			while( index < seenCount && seenItems[index] != current )
+				++index;
+			if( index == seenCount || !UTIL_IsValidEntity( seenHandles[index].Get() ) ||
+				(CBaseEntity *)seenHandles[index] != current || current->m_pPlayer != pl )
+				return reject();
+			const int identifier = current->m_iId;
+			if( identifier > 0 && identifier < MAX_WEAPONS && packed[identifier].Get() &&
+				(CBaseEntity *)packed[identifier] == current )
+				owned[identifier] = TRUE;
+		}
+	}
+	for( int identifier = 1; identifier < MAX_WEAPONS; ++identifier )
+		if( !owned[identifier] )
+			memset( &info[identifier], 0, sizeof( info[identifier] ) );
 #endif
 	return 1;
 }
@@ -1716,9 +1799,10 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 	{
 		if( pl->m_hObserverTarget )
 		{
+			CBaseEntity *target = pl->m_hObserverTarget;
 			pevOrg = pev;
-			pev = pl->m_hObserverTarget->pev;
-			pl = (CBasePlayer *)(CBasePlayer::Instance( pev ) );
+			pev = target->pev;
+			pl = target->IsPlayer() ? (CBasePlayer *)target : NULL;
 		}
 	}
 
@@ -1743,7 +1827,8 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 	cd->flSwimTime		= pev->flSwimTime;
 	cd->waterjumptime	= pev->teleport_time;
 
-	strcpy( cd->physinfo, ENGINE_GETPHYSINFO( ent ) );
+	const char *physinfo = ENGINE_GETPHYSINFO( ent );
+	strlcpy( cd->physinfo, physinfo ? physinfo : "", sizeof( cd->physinfo ) );
 
 	cd->maxspeed		= pev->maxspeed;
 	cd->fov			= pev->fov;
@@ -1757,12 +1842,15 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 		// don't use spec vars from chased player
 		cd->iuser1		= pevOrg->iuser1;
 		cd->iuser2		= pevOrg->iuser2;
+		cd->iuser3 = pl && pl->m_pActiveItem ? pl->m_pActiveItem->m_iId : 0;
 	}
 	else
 	{
 		cd->iuser1		= pev->iuser1;
 		cd->iuser2		= pev->iuser2;
+		cd->iuser3 = 0;
 	}
+	cd->fuser4 = pev->fuser4;
 #if CLIENT_WEAPONS
 	if( sendweapons )
 	{
@@ -1793,8 +1881,10 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 
 					cd->vuser3.z = gun->m_iSecondaryAmmoType;
 					cd->vuser4.x = gun->m_iPrimaryAmmoType;
-					cd->vuser4.y = pl->m_rgAmmo[gun->m_iPrimaryAmmoType];
-					cd->vuser4.z = pl->m_rgAmmo[gun->m_iSecondaryAmmoType];
+					cd->vuser4.y = gun->m_iPrimaryAmmoType >= 0 && gun->m_iPrimaryAmmoType < MAX_AMMO_SLOTS
+						? pl->m_rgAmmo[gun->m_iPrimaryAmmoType] : 0;
+					cd->vuser4.z = gun->m_iSecondaryAmmoType >= 0 && gun->m_iSecondaryAmmoType < MAX_AMMO_SLOTS
+						? pl->m_rgAmmo[gun->m_iSecondaryAmmoType] : 0;
 
 					if( pl->m_pActiveItem->m_iId == WEAPON_RPG )
 					{

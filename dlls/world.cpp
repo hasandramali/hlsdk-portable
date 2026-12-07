@@ -90,6 +90,9 @@ DLL_DECALLIST gDecals[] = {
 	{ "{smscorch3", 0 },		// DECAL_SMALLSCORCH3,	// Small scorch mark
 	{ "{mommablob", 0 },		// DECAL_MOMMABIRTH		// BM Birth spray
 	{ "{mommablob", 0 },		// DECAL_MOMMASPLAT		// BM Mortar spray?? need decal
+	{ "{ofscorch1", 0 },
+	{ "{ofscorch2", 0 },
+	{ "{ofscorch3", 0 },
 };
 
 /*
@@ -501,6 +504,7 @@ void CWorld::Precache( void )
 	// the area based ambient sounds MUST be the first precache_sounds
 	// player precaches
 	W_Precache();				// get weapon precaches
+	g_pGameRules->PrecacheMapEquipment();
 
 	ClientPrecache();
 

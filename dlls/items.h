@@ -19,7 +19,9 @@
 class CItem : public CBaseEntity
 {
 public:
+	CItem() : m_fPickupInProgress( FALSE ) {}
 	void Spawn( void );
+	virtual int Restore( CRestore &restore );
 	CBaseEntity *Respawn( void );
 	void EXPORT ItemTouch( CBaseEntity *pOther );
 	void EXPORT Materialize( void );
@@ -27,5 +29,22 @@ public:
 	{
 		return FALSE;
 	};
+
+private:
+	BOOL m_fPickupInProgress;
+};
+
+class CItemVital : public CItem
+{
+public:
+	CItemVital() : m_iHealthCap( 0 ) {}
+	void KeyValue( KeyValueData *pkvd );
+	virtual int Save( CSave &save );
+	virtual int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+
+protected:
+	const char *PickupModel( const char *standard, const char *classic ) const;
+	int m_iHealthCap;
 };
 #endif // ITEMS_H

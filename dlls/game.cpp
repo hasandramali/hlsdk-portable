@@ -42,6 +42,8 @@ cvar_t monsteryawspeedfix	= { "monsteryawspeedfix", "1", FCVAR_SERVER };
 cvar_t corpsephysics = { "corpsephysics", "0", FCVAR_SERVER };
 cvar_t pushablemode = { "pushablemode", "0", FCVAR_SERVER };
 cvar_t forcerespawn	= { "mp_forcerespawn","1", FCVAR_SERVER };
+cvar_t respawndelay	= { "mp_respawndelay","6", FCVAR_SERVER };
+cvar_t skillcfgfile = { "skillcfgfile", "skill.cfg", FCVAR_SERVER | FCVAR_UNLOGGED };
 cvar_t flashlight	= { "mp_flashlight","0", FCVAR_SERVER };
 cvar_t aimcrosshair	= { "mp_autocrosshair","1", FCVAR_SERVER };
 cvar_t decalfrequency	= { "decalfrequency","30", FCVAR_SERVER };
@@ -465,8 +467,33 @@ cvar_t sv_busters = { "sv_busters", "0" };
 
 // Register your console variables here
 // This gets called one time when the game is initialied
+static cvar_t sk_plr_HpMedic = { "sk_plr_HpMedic", "0", FCVAR_SERVER };
+static cvar_t mp_disable_medkit_points = { "mp_disable_medkit_points", "0", FCVAR_SERVER };
+static cvar_t mp_nomedkit = { "mp_nomedkit", "0.0", FCVAR_SERVER };
+static cvar_t mp_weapon_droprules = { "mp_weapon_droprules", "1", FCVAR_SERVER };
+static cvar_t mp_dropweapons = { "mp_dropweapons", "1", FCVAR_SERVER };
+static cvar_t weaponmode_eagle = { "weaponmode_eagle", "0.0", FCVAR_SERVER };
+cvar_t sk_plr_762_bullet = { "sk_plr_762_bullet", "0", FCVAR_SERVER };
+cvar_t sk_556_bullet = { "sk_556_bullet", "0", FCVAR_SERVER };
+cvar_t sk_plr_9mmAR_grenade = { "sk_plr_9mmAR_grenade", "0", FCVAR_SERVER };
+cvar_t sk_plr_uzi = { "sk_plr_uzi", "0", FCVAR_SERVER };
+cvar_t sk_plr_shockrifle = { "sk_plr_shockrifle", "0", FCVAR_SERVER };
+cvar_t sk_shocktrooper_maxcharge = { "sk_shocktrooper_maxcharge", "0", FCVAR_SERVER };
+
 void GameDLLInit( void )
 {
+	CVAR_REGISTER( &sk_plr_HpMedic );
+	CVAR_REGISTER( &mp_disable_medkit_points );
+	CVAR_REGISTER( &mp_nomedkit );
+	CVAR_REGISTER( &mp_weapon_droprules );
+	CVAR_REGISTER( &mp_dropweapons );
+	CVAR_REGISTER( &weaponmode_eagle );
+	CVAR_REGISTER( &sk_plr_762_bullet );
+	CVAR_REGISTER( &sk_556_bullet );
+	CVAR_REGISTER( &sk_plr_9mmAR_grenade );
+	CVAR_REGISTER( &sk_plr_uzi );
+	CVAR_REGISTER( &sk_plr_shockrifle );
+	CVAR_REGISTER( &sk_shocktrooper_maxcharge );
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );
 	g_psv_allow_autoaim = CVAR_GET_POINTER( "sv_allow_autoaim" );
@@ -500,6 +527,8 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &corpsephysics );
 	CVAR_REGISTER( &pushablemode );
 	CVAR_REGISTER( &forcerespawn );
+	CVAR_REGISTER( &respawndelay );
+	CVAR_REGISTER( &skillcfgfile );
 	CVAR_REGISTER( &flashlight );
 	CVAR_REGISTER( &aimcrosshair );
 	CVAR_REGISTER( &decalfrequency );

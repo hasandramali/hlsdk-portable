@@ -26,7 +26,7 @@
 
 extern int gmsgItemPickup;
 
-class CHealthKit : public CItem
+class CHealthKit : public CItemVital
 {
 	void Spawn( void );
 	void Precache( void );
@@ -52,14 +52,14 @@ IMPLEMENT_SAVERESTORE( CHealthKit, CItem )
 void CHealthKit::Spawn( void )
 {
 	Precache();
-	SET_MODEL( ENT( pev ), "models/w_medkit.mdl" );
+	SET_MODEL( ENT( pev ), PickupModel( "models/w_medkit.mdl", "models/hlclassic/w_medkit.mdl" ) );
 
 	CItem::Spawn();
 }
 
 void CHealthKit::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_medkit.mdl" );
+	PRECACHE_MODEL( PickupModel( "models/w_medkit.mdl", "models/hlclassic/w_medkit.mdl" ) );
 	PRECACHE_SOUND( "items/smallmedkit1.wav" );
 }
 
@@ -70,22 +70,14 @@ BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
 		return FALSE;
 	}
 
-	if( pPlayer->TakeHealth( gSkillData.healthkitCapacity, DMG_GENERIC ) )
+	const float amount = pev->health > 0 ? pev->health : gSkillData.healthkitCapacity;
+	if( pPlayer->TakeHealthWithLimit( amount, m_iHealthCap ) )
 	{
 		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );
 			WRITE_STRING( STRING( pev->classname ) );
 		MESSAGE_END();
 
 		EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/smallmedkit1.wav", 1, ATTN_NORM );
-
-		if( g_pGameRules->ItemShouldRespawn( this ) )
-		{
-			Respawn();
-		}
-		else
-		{
-			UTIL_Remove( this );	
-		}
 
 		return TRUE;
 	}

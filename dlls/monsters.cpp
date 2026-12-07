@@ -34,6 +34,8 @@
 #include "soundent.h"
 #include "gamerules.h"
 #include "game.h"
+#include <cmath>
+#include <climits>
 
 #define MONSTER_CUT_CORNER_DIST		8 // 8 means the monster's bounding box is contained without the box of the node in WC
 
@@ -52,6 +54,19 @@ extern CGraph WorldGraph;// the world node graph
 // to just pick a new one when we start up again.
 TYPEDESCRIPTION	CBaseMonster::m_SaveData[] =
 {
+	DEFINE_FIELD( CBaseMonster, m_fMonsterReviveSnapshot, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CBaseMonster, m_fNotRevivable, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CBaseMonster, m_fMonsterRevivePending, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CBaseMonster, m_flMonsterReviveHealth, FIELD_FLOAT ),
+	DEFINE_FIELD( CBaseMonster, m_flMonsterReviveStarted, FIELD_TIME ),
+	DEFINE_FIELD( CBaseMonster, m_flMonsterReviveRenderAmount, FIELD_FLOAT ),
+	DEFINE_FIELD( CBaseMonster, m_flMonsterCorpseNextThink, FIELD_TIME ),
+	DEFINE_FIELD( CBaseMonster, m_iMonsterReviveRenderMode, FIELD_INTEGER ),
+	DEFINE_FIELD( CBaseMonster, m_iMonsterReviveRenderFx, FIELD_INTEGER ),
+	DEFINE_FIELD( CBaseMonster, m_vecMonsterReviveRenderColor, FIELD_VECTOR ),
+	DEFINE_FIELD( CBaseMonster, m_vecMonsterReviveMins, FIELD_VECTOR ),
+	DEFINE_FIELD( CBaseMonster, m_vecMonsterReviveMaxs, FIELD_VECTOR ),
+	DEFINE_FIELD( CBaseMonster, m_pfnMonsterCorpseThink, FIELD_FUNCTION ),
 	DEFINE_FIELD( CBaseMonster, m_hEnemy, FIELD_EHANDLE ),
 	DEFINE_FIELD( CBaseMonster, m_hTargetEnt, FIELD_EHANDLE ),
 	DEFINE_ARRAY( CBaseMonster, m_hOldEnemy, FIELD_EHANDLE, MAX_OLD_ENEMIES ),
@@ -1981,8 +1996,20 @@ void CBaseMonster::MoveExecute( CBaseEntity *pTargetEnt, const Vector &vecDir, f
 // initialization that should take place for all monsters
 // goes here.
 //=========================================================
+void CBaseMonster::CaptureMaxHealth( void )
+{
+	const float health = pev->max_health;
+	if( !std::isfinite( health ) || health < 1 )
+		m_iMaxHealth = 100;
+	else if( (double)health > INT_MAX )
+		m_iMaxHealth = INT_MAX;
+	else
+		m_iMaxHealth = (int)health;
+}
+
 void CBaseMonster::MonsterInit( void )
 {
+	ResetMonsterRevival();
 	if( !g_pGameRules->FAllowMonsters() )
 	{
 		pev->flags |= FL_KILLME;		// Post this because some monster code modifies class data after calling this function
@@ -1995,6 +2022,7 @@ void CBaseMonster::MonsterInit( void )
 	pev->takedamage		= DAMAGE_AIM;
 	pev->ideal_yaw		= pev->angles.y;
 	pev->max_health		= pev->health;
+	CaptureMaxHealth();
 	pev->deadflag		= DEAD_NO;
 	m_IdealMonsterState	= MONSTERSTATE_IDLE;// Assume monster will be idle, until proven otherwise
 
@@ -2933,7 +2961,14 @@ void CBaseMonster::ReportAIState( void )
 //=========================================================
 void CBaseMonster::KeyValue( KeyValueData *pkvd )
 {
-	if( FStrEq( pkvd->szKeyName, "TriggerTarget" ) )
+	if( FStrEq( pkvd->szKeyName, "is_not_revivable" ) )
+	{
+		int value;
+		if( UTIL_ParseInteger( pkvd->szValue, &value ) )
+			m_fNotRevivable = value != 0;
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "TriggerTarget" ) )
 	{
 		m_iszTriggerTarget = ALLOC_STRING( pkvd->szValue );
 		pkvd->fHandled = TRUE;
@@ -2947,6 +2982,14 @@ void CBaseMonster::KeyValue( KeyValueData *pkvd )
 	{
 		CBaseToggle::KeyValue( pkvd );
 	}
+}
+
+void CBaseMonster::MedicForgetProvocation()
+{
+	Forget( bits_MEMORY_PROVOKED | bits_MEMORY_SUSPICIOUS );
+	for( int index = 0; index < MAX_OLD_ENEMIES; ++index )
+		m_hOldEnemy[index] = NULL;
+	m_hEnemy = NULL;
 }
 
 //=========================================================

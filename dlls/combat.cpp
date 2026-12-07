@@ -561,6 +561,8 @@ Killed
 */
 void CBaseMonster::Killed( entvars_t *pevAttacker, int iGib )
 {
+	if( !HasMemory( bits_MEMORY_KILLED ) )
+		CaptureMonsterRevivalState();
 	//unsigned int	cCount = 0;
 	//BOOL		fDone = FALSE;
 
@@ -1462,6 +1464,23 @@ Go to the trouble of combining multiple pellets into a single damage call.
 This version is used by Players, uses the random seed generator to sync client and server side shots.
 ================
 */
+static const int SVEN_BUCKSHOT_DAMAGE_FLAG = 1 << 26;
+extern cvar_t sk_plr_762_bullet;
+extern cvar_t sk_556_bullet;
+
+static int SvenBulletDamageType( CBaseEntity *target, int damage )
+{
+	CBaseMonster *monster = target ? target->MyMonsterPointer() : NULL;
+	const int maximum = monster && monster->m_iMaxHealth > 0 ? monster->m_iMaxHealth : 100;
+	return DMG_BULLET | (monster && damage >= maximum ? DMG_ALWAYSGIB : DMG_NEVERGIB);
+}
+
+static bool SvenBulletHitValid( EHANDLE &handle, CBaseEntity *target, edict_t *originalHit, const TraceResult &trace )
+{
+	edict_t *entity = handle.Get();
+	return target && trace.pHit == originalHit && UTIL_IsValidEntity( entity ) && CBaseEntity::Instance( entity ) == target;
+}
+
 Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, int iTracerFreq, int iDamage, entvars_t *pevAttacker, int shared_rand )
 {
 	static int tracerCount;
@@ -1496,16 +1515,29 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 		// do damage, paint decals
 		if( tr.flFraction != 1.0f )
 		{
-			CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
+			edict_t *originalHit = tr.pHit;
+			EHANDLE hitHandle;
+			hitHandle.Set( originalHit ? originalHit : INDEXENT( 0 ) );
+			CBaseEntity *pEntity = UTIL_IsValidEntity( hitHandle.Get() ) ? CBaseEntity::Instance( hitHandle.Get() ) : NULL;
 
-			if( iDamage )
+			if( pEntity && iDamage > 0 )
 			{
-				pEntity->TraceAttack( pevAttacker, iDamage, vecDir, &tr, DMG_BULLET | ( ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB ) );
+				int damageType = iBulletType == BULLET_PLAYER_9MM || iBulletType == BULLET_PLAYER_MP5 || iBulletType == BULLET_PLAYER_BUCKSHOT ||
+					iBulletType == BULLET_PLAYER_357 || iBulletType == BULLET_PLAYER_EAGLE || iBulletType == BULLET_PLAYER_556 ?
+					SvenBulletDamageType( pEntity, iDamage ) : DMG_BULLET | ((iDamage > 16) ? DMG_ALWAYSGIB : DMG_NEVERGIB);
+				if( iBulletType == BULLET_PLAYER_BUCKSHOT ) damageType |= SVEN_BUCKSHOT_DAMAGE_FLAG;
+				if( iBulletType == BULLET_PLAYER_556 ) damageType |= SVEN_BUCKSHOT_DAMAGE_FLAG;
+				if( iBulletType == BULLET_PLAYER_SNIPER )
+					damageType = (SvenBulletDamageType( pEntity, iDamage ) & ~DMG_BULLET) | (1 << 24) | SVEN_BUCKSHOT_DAMAGE_FLAG;
+				if( iBulletType == BULLET_PLAYER_UZI ) damageType = DMG_BULLET;
+				pEntity->TraceAttack( pevAttacker, iDamage, vecDir, &tr, damageType );
 
-				TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
-				DecalGunshot( &tr, iBulletType );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					DecalGunshot( &tr, iBulletType );
 			} 
-			else switch( iBulletType )
+			else if( pEntity ) switch( iBulletType )
 			{
 			default:
 			case BULLET_PLAYER_9MM:
@@ -1515,17 +1547,41 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 				pEntity->TraceAttack( pevAttacker, gSkillData.plrDmgMP5, vecDir, &tr, DMG_BULLET );
 				break;
 			case BULLET_PLAYER_BUCKSHOT:
-				 // make distance based!
-				pEntity->TraceAttack( pevAttacker, gSkillData.plrDmgBuckshot, vecDir, &tr, DMG_BULLET );
+				pEntity->TraceAttack( pevAttacker, gSkillData.plrDmgBuckshot, vecDir, &tr, DMG_BULLET | SVEN_BUCKSHOT_DAMAGE_FLAG );
 				break;
 			case BULLET_PLAYER_357:
 				pEntity->TraceAttack( pevAttacker, gSkillData.plrDmg357, vecDir, &tr, DMG_BULLET );
 				break;
+			case BULLET_PLAYER_EAGLE:
+				pEntity->TraceAttack( pevAttacker, (gSkillData.plrDmg357 / 3.0f) * 2.0f, vecDir, &tr, DMG_BULLET );
+				break;
+			case BULLET_PLAYER_SNIPER:
+				pEntity->TraceAttack( pevAttacker, sk_plr_762_bullet.value, vecDir, &tr, 1 << 24 );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					DecalGunshot( &tr, iBulletType );
+				break;
+			case BULLET_PLAYER_556:
+				pEntity->TraceAttack( pevAttacker, sk_556_bullet.value, vecDir, &tr, DMG_BULLET );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					DecalGunshot( &tr, iBulletType );
+				break;
+			case BULLET_PLAYER_UZI:
+				pEntity->TraceAttack( pevAttacker, iDamage, vecDir, &tr, DMG_BULLET );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					DecalGunshot( &tr, iBulletType );
+				break;
 			case BULLET_NONE: // FIX
 				pEntity->TraceAttack( pevAttacker, 50, vecDir, &tr, DMG_CLUB );
-				TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) )
+					TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
 				// only decal glass
-				if( !FNullEnt( tr.pHit ) && VARS( tr.pHit )->rendermode != 0 )
+				if( SvenBulletHitValid( hitHandle, pEntity, originalHit, tr ) && !FNullEnt( tr.pHit ) && VARS( tr.pHit )->rendermode != 0 )
 				{
 					UTIL_DecalTrace( &tr, DECAL_GLASSBREAK1 + RANDOM_LONG( 0, 2 ) );
 				}

@@ -194,6 +194,8 @@ void FWGSInput::IN_Move( float frametime, usercmd_t *cmd )
 	float mouse_sensitivity = gHUD.GetSensitivity() != 0 ? gHUD.GetSensitivity() : IN_GetMouseSensitivity();
 	rel_yaw *= mouse_sensitivity;
 	rel_pitch *= mouse_sensitivity;
+	if( gHUD.m_TouchOrbit.MouseMove( rel_yaw, rel_pitch ) )
+		rel_yaw = rel_pitch = 0;
 	viewangles[YAW] += rel_yaw;
 	if( fLadder )
 	{

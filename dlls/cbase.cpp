@@ -322,6 +322,9 @@ CBaseEntity *FindGlobalEntity( string_t classname, string_t globalname )
 
 int DispatchRestore( edict_t *pent, SAVERESTOREDATA *pSaveData, int globalEntity )
 {
+	if( !pent || !pSaveData )
+		return -1;
+
 	CBaseEntity *pEntity = (CBaseEntity *)GET_PRIVATE( pent );
 
 	if( pEntity && pSaveData )
@@ -335,9 +338,16 @@ int DispatchRestore( edict_t *pent, SAVERESTOREDATA *pSaveData, int globalEntity
 
 		if( globalEntity )
 		{
+			if( !pSaveData->pTable || pSaveData->currentIndex < 0 || pSaveData->currentIndex >= pSaveData->tableCount )
+				return -1;
+			int location = pSaveData->pTable[pSaveData->currentIndex].location;
+			if( !pSaveData->pBaseData || location < 0 || location > pSaveData->bufferSize )
+				return -1;
+
 			CRestore tmpRestore( pSaveData );
 			tmpRestore.PrecacheMode( 0 );
-			tmpRestore.ReadEntVars( "ENTVARS", &tmpVars );
+			if( !tmpRestore.ReadEntVars( "ENTVARS", &tmpVars ) )
+				return -1;
 
 			// HACKHACK - reset the save pointers, we're going to restore for real this time
 			pSaveData->size = pSaveData->pTable[pSaveData->currentIndex].location;
@@ -345,6 +355,8 @@ int DispatchRestore( edict_t *pent, SAVERESTOREDATA *pSaveData, int globalEntity
 			// -------------------
 
 			const globalentity_t *pGlobal = gGlobalState.EntityFromTable( tmpVars.globalname );
+			if( !pGlobal )
+				return 0;
 
 			// Don't overlay any instance of the global that isn't the latest
 			// pSaveData->szCurrentMapName is the level this entity is coming from
@@ -364,8 +376,6 @@ int DispatchRestore( edict_t *pent, SAVERESTOREDATA *pSaveData, int globalEntity
 				pSaveData->vecLandmarkOffset = ( pSaveData->vecLandmarkOffset - pNewEntity->pev->mins ) + tmpVars.mins;
 				pEntity = pNewEntity;// we're going to restore this data OVER the old entity
 				pent = ENT( pEntity->pev );
-				// Update the global table to say that the global definition of this entity should come from this level
-				gGlobalState.EntityUpdate( pEntity->pev->globalname, gpGlobals->mapname );
 			}
 			else
 			{
@@ -375,16 +385,24 @@ int DispatchRestore( edict_t *pent, SAVERESTOREDATA *pSaveData, int globalEntity
 			}
 		}
 
-		if( pEntity->ObjectCaps() & FCAP_MUST_SPAWN )
+		BOOL mustSpawn = ( pEntity->ObjectCaps() & FCAP_MUST_SPAWN ) != 0;
+		if( !pEntity->Restore( restoreHelper ) )
 		{
-			pEntity->Restore( restoreHelper );
+			if( globalEntity )
+				pSaveData->vecLandmarkOffset = oldOffset;
+			return -1;
+		}
+		pEntity = (CBaseEntity *)GET_PRIVATE( pent );
+		if( !pEntity )
+		{
+			if( globalEntity )
+				pSaveData->vecLandmarkOffset = oldOffset;
+			return -1;
+		}
+		if( mustSpawn )
 			pEntity->Spawn();
-		}
 		else
-		{
-			pEntity->Restore( restoreHelper );
 			pEntity->Precache();
-		}
 
 		// Again, could be deleted, get the pointer again.
 		pEntity = (CBaseEntity *)GET_PRIVATE( pent );
@@ -401,6 +419,7 @@ int DispatchRestore( edict_t *pent, SAVERESTOREDATA *pSaveData, int globalEntity
 			pSaveData->vecLandmarkOffset = oldOffset;
 			if( pEntity )
 			{
+				gGlobalState.EntityUpdate( pEntity->pev->globalname, gpGlobals->mapname );
 				UTIL_SetOrigin( pEntity->pev, pEntity->pev->origin );
 				pEntity->OverrideReset();
 			}
@@ -427,7 +446,7 @@ int DispatchRestore( edict_t *pent, SAVERESTOREDATA *pSaveData, int globalEntity
 			}
 		}
 	}
-	return 0;
+	return pEntity ? 0 : -1;
 }
 
 void DispatchObjectCollsionBox( edict_t *pent )
@@ -719,34 +738,9 @@ int CBaseEntity::IsDormant( void )
 
 BOOL CBaseEntity::IsInWorld( void )
 {
-	// position 
-	if( pev->origin.x >= 4096.0f )
-		return FALSE;
-	if( pev->origin.y >= 4096.0f )
-		return FALSE;
-	if( pev->origin.z >= 4096.0f )
-		return FALSE;
-	if( pev->origin.x <= -4096.0f )
-		return FALSE;
-	if( pev->origin.y <= -4096.0f )
-		return FALSE;
-	if( pev->origin.z <= -4096.0f )
-		return FALSE;
-	// speed
-	if( pev->velocity.x >= 2000.0f )
-		return FALSE;
-	if( pev->velocity.y >= 2000.0f )
-		return FALSE;
-	if( pev->velocity.z >= 2000.0f )
-		return FALSE;
-	if( pev->velocity.x <= -2000.0f )
-		return FALSE;
-	if( pev->velocity.y <= -2000.0f )
-		return FALSE;
-	if( pev->velocity.z <= -2000.0f )
-		return FALSE;
-
-	return TRUE;
+	return pev->origin.x > -65536.0f && pev->origin.x < 65536.0f &&
+		pev->origin.y > -65536.0f && pev->origin.y < 65536.0f &&
+		pev->origin.z > -65536.0f && pev->origin.z < 65536.0f;
 }
 
 int CBaseEntity::ShouldToggle( USE_TYPE useType, BOOL currentState )

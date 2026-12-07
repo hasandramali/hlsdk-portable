@@ -15,5 +15,15 @@
 #pragma once
 #if !defined(MAPRULES_H)
 #define MAPRULES_H
+
+class CBasePlayer;
+
+#define SF_PLAYEREQUIP_USEONLY 0x0001
+#define SF_PLAYEREQUIP_TARGETCHECK 0x0002
+#define SF_PLAYEREQUIP_REPLACE 0x0004
+#define SF_PLAYEREQUIP_ALLOWDEFAULT 0x0008
+
+BOOL UTIL_ApplySpawnEquipment( CBasePlayer *pPlayer );
+
 #endif //MAPRULES_H
 

@@ -3144,6 +3144,25 @@ Numtouch and touchindex[] will be set if any of the physents
 were contacted during the move.
 =============
 */
+static void PM_MoveFly( qboolean onladder )
+{
+	PM_CheckWater();
+
+	if( pmove->cmd.buttons & IN_JUMP )
+	{
+		if( !onladder )
+			PM_Jump();
+	}
+	else
+	{
+		pmove->oldbuttons &= ~IN_JUMP;
+	}
+
+	VectorAdd( pmove->velocity, pmove->basevelocity, pmove->velocity );
+	PM_FlyMove();
+	VectorSubtract( pmove->velocity, pmove->basevelocity, pmove->velocity );
+}
+
 /*
 ==================
 PM_ResetWalkFriction
@@ -3272,29 +3291,15 @@ void PM_PlayerMove( qboolean server )
 		PM_Physics_Toss();
 		break;
 	case MOVETYPE_FLY:
-		PM_CheckWater();
-
-		// Was jump button pressed?
-		// If so, set velocity to 270 away from ladder.  This is currently wrong.
-		// Also, set MOVE_TYPE to walk, too.
-		if( pmove->cmd.buttons & IN_JUMP )
-		{
-			if( !pLadder )
-			{
-				PM_Jump();
-			}
-		}
-		else
-		{
-			pmove->oldbuttons &= ~IN_JUMP;
-		}
-
-		// Perform the move accounting for any base velocity.
-		VectorAdd( pmove->velocity, pmove->basevelocity, pmove->velocity );
-		PM_FlyMove();
-		VectorSubtract( pmove->velocity, pmove->basevelocity, pmove->velocity );
+		PM_MoveFly( pLadder != NULL );
 		break;
 	case MOVETYPE_WALK:
+		if( pmove->flags & FL_FLY )
+		{
+			PM_MoveFly( pLadder != NULL );
+			break;
+		}
+
 		if( !PM_InWater() )
 		{
 			PM_AddCorrectGravity();

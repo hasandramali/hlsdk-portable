@@ -35,6 +35,9 @@
 #define PFLAG_USING		( 1<<4 )		// Using a continuous entity
 #define PFLAG_OBSERVER		( 1<<5 )		// player is locked in stationary cam mode. Spectators can move, observers can't.
 
+#define TRAIN_NEW 0xc0
+#define TRAIN_OFF 0x00
+
 //
 // generic player
 //
@@ -68,7 +71,8 @@ typedef enum
 	PLAYER_JUMP,
 	PLAYER_SUPERJUMP,
 	PLAYER_DIE,
-	PLAYER_ATTACK1
+	PLAYER_ATTACK1,
+	PLAYER_RELOAD
 } PLAYER_ANIM;
 
 #define MAX_ID_RANGE 2048
@@ -162,6 +166,22 @@ public:
 
 	EHANDLE				m_pTank;				// the tank which the player is currently controlling,  NULL if no tank
 	float				m_fDeadTime;			// the time at which the player died  (used in PlayerDeathThink())
+	float				m_flRespawnDelayTime;
+	float				m_flTimeOfLastDeath;
+	double				m_flNextRespawnMessage;
+	BOOL				m_fRespawnReadyMessage;
+	BOOL m_fRevivePending;
+	BOOL m_fDeathInventoryProcessed;
+	void PackCoopDeathItems();
+	float m_flReviveStarted;
+	float m_flNextReviveAttempt;
+	BOOL RevivalStateValid();
+	BOOL CanBeRevived();
+	BOOL BeginRevival();
+	BOOL ProcessRevival();
+	BOOL CompleteRevival();
+	double GetRespawnTime( void );
+	void UpdateRespawnMessage( double respawnTime );
 
 	BOOL			m_fNoPlayerSound;	// a debugging feature. Player makes no sound if this is true. 
 	BOOL			m_fLongJump; // does this player have the longjump module?
@@ -207,6 +227,9 @@ public:
 	virtual void PostThink( void );
 	virtual Vector GetGunPosition( void );
 	virtual int TakeHealth( float flHealth, int bitsDamageType );
+	float GetArmorCapacity( void ) const;
+	int GiveArmor( float amount, int maximum = 0 );
+	int TakeHealthWithLimit( float amount, int maximum = 0 );
 	virtual void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType);
 	virtual int TakeDamage( entvars_t* pevInflictor, entvars_t* pevAttacker, float flDamage, int bitsDamageType);
 	virtual void	Killed( entvars_t *pevAttacker, int iGib );
@@ -231,6 +254,7 @@ public:
 
 	// JOHN:  sends custom messages if player HUD data has changed  (eg health, ammo)
 	virtual void UpdateClientData( void );
+	void ResetClientHUD( void );
 	
 	static	TYPEDESCRIPTION m_playerSaveData[];
 
@@ -263,6 +287,13 @@ public:
 	BOOL AddPlayerItem( CBasePlayerItem *pItem );
 	BOOL RemovePlayerItem( CBasePlayerItem *pItem, bool bCallHoster );
 	void DropPlayerItem ( char *pszItemName );
+	BOOL m_fWeaponDropInProgress = FALSE;
+	void UpdateWeaponMovement();
+	float m_flWeaponBaseSpeed = 0;
+	float m_flWeaponAppliedSpeed = 0;
+	float m_flWeaponBaseJump = 0;
+	BOOL m_fWeaponSpeedApplied = FALSE;
+	BOOL m_fWeaponJumpApplied = FALSE;
 	BOOL HasPlayerItem( CBasePlayerItem *pCheckItem );
 	BOOL HasNamedPlayerItem( const char *pszItemName );
 	BOOL HasPlayerItemFromID( int nID );

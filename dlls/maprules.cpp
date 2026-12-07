@@ -26,9 +26,18 @@
 #include "eiface.h"
 #include "util.h"
 #include "gamerules.h"
-//#include "maprules.h" //empty file
+#include "maprules.h"
 #include "cbase.h"
 #include "player.h"
+#include <limits.h>
+
+static BOOL RuleFloatToInteger( float value, int *result )
+{
+	if( !( (double)value >= INT_MIN && (double)value <= INT_MAX ) )
+		return FALSE;
+	*result = (int)value;
+	return TRUE;
+}
 
 class CRuleEntity : public CBaseEntity
 {
@@ -136,7 +145,7 @@ public:
 	void	Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	void	KeyValue( KeyValueData *pkvd );
 
-	inline	int		Points( void ) { return (int)pev->frags; }
+	inline	int		Points( void ) { int points = 0; RuleFloatToInteger( pev->frags, &points ); return points; }
 	inline	BOOL	AllowNegativeScore( void ) { return pev->spawnflags & SF_SCORE_NEGATIVE; }
 	inline	BOOL	AwardToTeam( void ) { return pev->spawnflags & SF_SCORE_TEAM; }
 
@@ -156,7 +165,9 @@ void CGameScore::KeyValue( KeyValueData *pkvd )
 {
 	if( FStrEq( pkvd->szKeyName, "points" ) )
 	{
-		SetPoints( atoi( pkvd->szValue ) );
+		int points;
+		if( UTIL_ParseInteger( pkvd->szValue, &points ) )
+			SetPoints( points );
 		pkvd->fHandled = TRUE;
 	}
 	else
@@ -165,7 +176,7 @@ void CGameScore::KeyValue( KeyValueData *pkvd )
 
 void CGameScore::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	if( !CanFireForActivator( pActivator ) )
+	if( !pActivator || !CanFireForActivator( pActivator ) )
 		return;
 
 	// Only players can use this
@@ -207,6 +218,7 @@ void CGameEnd::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useT
 //
 
 #define SF_ENVTEXT_ALLPLAYERS			0x0001
+#define SF_ENVTEXT_NOECHO				0x0002
 
 class CGameText : public CRulePointEntity
 {
@@ -242,7 +254,12 @@ void CGameText::KeyValue( KeyValueData *pkvd )
 {
 	if( FStrEq( pkvd->szKeyName, "channel" ) )
 	{
-		m_textParms.channel = atoi( pkvd->szValue );
+		int channel;
+		if( UTIL_ParseInteger( pkvd->szValue, &channel ) )
+		{
+			channel = Q_max( 0, Q_min( channel, 8 ) );
+			m_textParms.channel = 4 + ( channel > 0 ? channel - 1 : 0 ) % 4;
+		}
 		pkvd->fHandled = TRUE;
 	}
 	else if( FStrEq( pkvd->szKeyName, "x" ) )
@@ -257,7 +274,9 @@ void CGameText::KeyValue( KeyValueData *pkvd )
 	}
 	else if( FStrEq( pkvd->szKeyName, "effect" ) )
 	{
-		m_textParms.effect = atoi( pkvd->szValue );
+		int effect;
+		if( UTIL_ParseInteger( pkvd->szValue, &effect ) )
+			m_textParms.effect = effect;
 		pkvd->fHandled = TRUE;
 	}
 	else if( FStrEq( pkvd->szKeyName, "color" ) )
@@ -306,20 +325,22 @@ void CGameText::KeyValue( KeyValueData *pkvd )
 
 void CGameText::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	if( !CanFireForActivator( pActivator ) )
-		return;
-
-	if( MessageToAll() )
+	if( CanFireForActivator( pActivator ) )
 	{
-		UTIL_HudMessageAll( m_textParms, MessageGet() );
-	}
-	else
-	{
-		if( pActivator && pActivator->IsNetClient() )
+		if( MessageToAll() )
+		{
+			UTIL_HudMessageAll( m_textParms, MessageGet() );
+			if( !( pev->spawnflags & SF_ENVTEXT_NOECHO ) )
+				UTIL_ClientPrintAll( HUD_PRINTCONSOLE, "HUD-MSG: \"%s\"\n", MessageGet() );
+		}
+		else if( pActivator && pActivator->IsNetClient() )
 		{
 			UTIL_HudMessage( pActivator, m_textParms, MessageGet() );
+			if( !( pev->spawnflags & SF_ENVTEXT_NOECHO ) )
+				ClientPrint( pActivator->pev, HUD_PRINTCONSOLE, "HUD-MSG: \"%s\"\n", MessageGet() );
 		}
 	}
+	SUB_UseTargets( pActivator, USE_TOGGLE, 0 );
 }
 
 //
@@ -385,7 +406,7 @@ void CGameTeamMaster::KeyValue( KeyValueData *pkvd )
 
 void CGameTeamMaster::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	if( !CanFireForActivator( pActivator ) )
+	if( !pActivator || !CanFireForActivator( pActivator ) )
 		return;
 
 	if( useType == USE_SET )
@@ -477,6 +498,8 @@ void CGameTeamSet::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 // CGamePlayerZone / game_player_zone -- players in the zone fire my target when I'm fired
 //
 // Needs master?
+#define SF_GAMEZONE_ONLYALIVE 0x0001
+
 class CGamePlayerZone : public CRuleBrushEntity
 {
 public:
@@ -531,6 +554,18 @@ void CGamePlayerZone::KeyValue( KeyValueData *pkvd )
 		CRuleBrushEntity::KeyValue( pkvd );
 }
 
+static CBaseEntity *RuleHandleEntity( EHANDLE &handle )
+{
+	edict_t *entity = handle.Get();
+	return entity && !entity->free ? CBaseEntity::Instance( entity ) : NULL;
+}
+
+static BOOL RuleHandleAvailable( EHANDLE &handle, CBaseEntity *expected )
+{
+	CBaseEntity *entity = RuleHandleEntity( handle );
+	return entity && entity == expected && !( entity->pev->flags & FL_KILLME );
+}
+
 void CGamePlayerZone::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
 	int playersInCount = 0;
@@ -539,12 +574,19 @@ void CGamePlayerZone::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TY
 	if( !CanFireForActivator( pActivator ) )
 		return;
 
+	const string_t inTarget = m_iszInTarget;
+	const string_t outTarget = m_iszOutTarget;
+	EHANDLE activatorHandle;
+	activatorHandle = pActivator;
+	EHANDLE zoneHandle;
+	zoneHandle = this;
 	CBaseEntity *pPlayer = NULL;
 
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		pPlayer = UTIL_PlayerByIndex( i );
-		if ( pPlayer )
+		if( pPlayer && pPlayer->IsPlayer() && pPlayer->IsInWorld() &&
+			( !( pev->spawnflags & SF_GAMEZONE_ONLYALIVE ) || pPlayer->IsAlive() ) )
 		{
 			TraceResult trace;
 			int			hullNumber;
@@ -560,30 +602,36 @@ void CGamePlayerZone::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TY
 			if( trace.fStartSolid )
 			{
 				playersInCount++;
-				if( m_iszInTarget )
+				if( inTarget )
 				{
-					FireTargets( STRING( m_iszInTarget ), pPlayer, pActivator, useType, value );
+					FireTargets( STRING( inTarget ), pPlayer, RuleHandleEntity( activatorHandle ), useType, value );
 				}
 			}
 			else
 			{
 				playersOutCount++;
-				if( m_iszOutTarget )
+				if( outTarget )
 				{
-					FireTargets( STRING( m_iszOutTarget ), pPlayer, pActivator, useType, value );
+					FireTargets( STRING( outTarget ), pPlayer, RuleHandleEntity( activatorHandle ), useType, value );
 				}
 			}
+			CBaseEntity *zone = RuleHandleEntity( zoneHandle );
+			if( !zone || ( zone->pev->flags & FL_KILLME ) )
+				return;
 		}
 	}
 
 	if( m_iszInCount )
 	{
-		FireTargets( STRING( m_iszInCount ), pActivator, this, USE_SET, playersInCount );
+		FireTargets( STRING( m_iszInCount ), RuleHandleEntity( activatorHandle ), this, USE_SET, playersInCount );
+		CBaseEntity *zone = RuleHandleEntity( zoneHandle );
+		if( !zone || ( zone->pev->flags & FL_KILLME ) )
+			return;
 	}
 
 	if( m_iszOutCount )
 	{
-		FireTargets( STRING( m_iszOutCount ), pActivator, this, USE_SET, playersOutCount );
+		FireTargets( STRING( m_iszOutCount ), RuleHandleEntity( activatorHandle ), this, USE_SET, playersOutCount );
 	}
 }
 
@@ -606,7 +654,7 @@ LINK_ENTITY_TO_CLASS( game_player_hurt, CGamePlayerHurt )
 
 void CGamePlayerHurt::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	if( !CanFireForActivator( pActivator ) )
+	if( !pActivator || !CanFireForActivator( pActivator ) )
 		return;
 
 	if( pActivator->IsPlayer() )
@@ -632,6 +680,7 @@ void CGamePlayerHurt::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TY
 
 #define SF_GAMECOUNT_FIREONCE			0x0001
 #define SF_GAMECOUNT_RESET				0x0002
+#define SF_GAMECOUNT_OVERLIMIT			0x0004
 
 class CGameCounter : public CRulePointEntity
 {
@@ -644,10 +693,16 @@ public:
 	inline void CountUp( void ) { pev->frags++; }
 	inline void CountDown( void ) { pev->frags--; }
 	inline void ResetCount( void ) { pev->frags = pev->dmg; }
-	inline int CountValue( void ) { return (int)pev->frags; }
-	inline int LimitValue( void ) { return (int)pev->health; }
+	inline int CountValue( void ) { int count = 0; RuleFloatToInteger( pev->frags, &count ); return count; }
+	inline int LimitValue( void ) { int limit = 0; RuleFloatToInteger( pev->health, &limit ); return limit; }
 
-	inline BOOL HitLimit( void ) { return CountValue() == LimitValue(); }
+	inline BOOL HitLimit( void )
+	{
+		int count, limit;
+		if( !RuleFloatToInteger( pev->frags, &count ) || !RuleFloatToInteger( pev->health, &limit ) )
+			return FALSE;
+		return ( pev->spawnflags & SF_GAMECOUNT_OVERLIMIT ) ? count >= limit : count == limit;
+	}
 
 private:
 
@@ -679,8 +734,13 @@ void CGameCounter::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 		CountDown();
 		break;
 	case USE_SET:
-		SetCountValue( (int)value );
+	{
+		int count;
+		if( !RuleFloatToInteger( value, &count ) )
+			return;
+		SetCountValue( count );
 		break;
+	}
 	}
 
 	if( HitLimit() )
@@ -732,7 +792,6 @@ void CGameCounterSet::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TY
 // CGamePlayerEquip / game_playerequip	-- Sets the default player equipment
 // Flag: USE Only
 
-#define SF_PLAYEREQUIP_USEONLY			0x0001
 #define MAX_EQUIP		32
 
 class CGamePlayerEquip : public CRulePointEntity
@@ -741,17 +800,33 @@ public:
 	void		KeyValue( KeyValueData *pkvd );
 	void		Touch( CBaseEntity *pOther );
 	void		Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+	BOOL CanEquipOnSpawn( CBasePlayer *pPlayer ) { return !m_iEquipMode && !UseOnly() && CanFireForActivator( pPlayer ); }
 
 	inline BOOL	UseOnly( void ) { return (pev->spawnflags & SF_PLAYEREQUIP_USEONLY) ? TRUE : FALSE; }
 
 private:
-	void		EquipPlayer( CBaseEntity *pPlayer );
+	void		EquipPlayer( CBaseEntity *pPlayer, BOOL replace = FALSE );
 
 	string_t	m_weaponNames[MAX_EQUIP];
 	int			m_weaponCount[MAX_EQUIP];
+	int m_iEquipMode;
+	int m_iInventoryMode;
 };
 
 LINK_ENTITY_TO_CLASS( game_player_equip, CGamePlayerEquip )
+
+TYPEDESCRIPTION CGamePlayerEquip::m_SaveData[] =
+{
+	DEFINE_ARRAY( CGamePlayerEquip, m_weaponNames, FIELD_STRING, MAX_EQUIP ),
+	DEFINE_ARRAY( CGamePlayerEquip, m_weaponCount, FIELD_INTEGER, MAX_EQUIP ),
+	DEFINE_FIELD( CGamePlayerEquip, m_iEquipMode, FIELD_INTEGER ),
+	DEFINE_FIELD( CGamePlayerEquip, m_iInventoryMode, FIELD_INTEGER ),
+};
+
+IMPLEMENT_SAVERESTORE( CGamePlayerEquip, CRulePointEntity )
 
 void CGamePlayerEquip::KeyValue( KeyValueData *pkvd )
 {
@@ -759,6 +834,26 @@ void CGamePlayerEquip::KeyValue( KeyValueData *pkvd )
 
 	if( !pkvd->fHandled )
 	{
+		int count;
+		if( !UTIL_ParseInteger( pkvd->szValue, &count ) )
+		{
+			ALERT( at_aiconsole, "game_player_equip: invalid integer for %s\n", pkvd->szKeyName );
+			pkvd->fHandled = TRUE;
+			return;
+		}
+		if( !stricmp( pkvd->szKeyName, "equipmode" ) || !stricmp( pkvd->szKeyName, "inventorymode" ) )
+		{
+			if( !stricmp( pkvd->szKeyName, "equipmode" ) )
+			{
+				m_iEquipMode = count;
+				if( count )
+					ALERT( at_aiconsole, "game_player_equip: inventory equipmode %d is not implemented\n", count );
+			}
+			else
+				m_iInventoryMode = count;
+			pkvd->fHandled = TRUE;
+			return;
+		}
 		for( int i = 0; i < MAX_EQUIP; i++ )
 		{
 			if( !m_weaponNames[i] )
@@ -768,7 +863,7 @@ void CGamePlayerEquip::KeyValue( KeyValueData *pkvd )
 				UTIL_StripToken( pkvd->szKeyName, tmp, sizeof( tmp ));
 
 				m_weaponNames[i] = ALLOC_STRING( tmp );
-				m_weaponCount[i] = atoi( pkvd->szValue );
+				m_weaponCount[i] = count;
 				m_weaponCount[i] = Q_max( 1, m_weaponCount[i] );
 				pkvd->fHandled = TRUE;
 				break;
@@ -788,8 +883,10 @@ void CGamePlayerEquip::Touch( CBaseEntity *pOther )
 	EquipPlayer( pOther );
 }
 
-void CGamePlayerEquip::EquipPlayer( CBaseEntity *pEntity )
+void CGamePlayerEquip::EquipPlayer( CBaseEntity *pEntity, BOOL replace )
 {
+	if( m_iEquipMode || !pEntity )
+		return;
 	CBasePlayer *pPlayer = NULL;
 
 	if( pEntity->IsPlayer() )
@@ -799,6 +896,21 @@ void CGamePlayerEquip::EquipPlayer( CBaseEntity *pEntity )
 
 	if( !pPlayer )
 		return;
+	if( ( pev->spawnflags & SF_PLAYEREQUIP_TARGETCHECK ) && pev->target &&
+		( !pPlayer->pev->targetname || !FStrEq( STRING( pev->target ), STRING( pPlayer->pev->targetname ) ) ) )
+		return;
+	EHANDLE equipHandle;
+	equipHandle = this;
+	EHANDLE playerHandle;
+	playerHandle = pPlayer;
+	if( !RuleHandleAvailable( equipHandle, this ) || !RuleHandleAvailable( playerHandle, pPlayer ) )
+		return;
+	if( replace )
+	{
+		pPlayer->RemoveAllItems( FALSE );
+		if( !RuleHandleAvailable( equipHandle, this ) || !RuleHandleAvailable( playerHandle, pPlayer ) )
+			return;
+	}
 
 	for( int i = 0; i < MAX_EQUIP; i++ )
 	{
@@ -810,14 +922,61 @@ void CGamePlayerEquip::EquipPlayer( CBaseEntity *pEntity )
 
 		for( int j = 0; j < m_weaponCount[i]; j++ )
 		{
- 			pPlayer->GiveNamedItem( STRING( m_weaponNames[i] ) );
+			pPlayer->GiveNamedItem( STRING( m_weaponNames[i] ) );
+			if( !RuleHandleAvailable( equipHandle, this ) || !RuleHandleAvailable( playerHandle, pPlayer ) )
+				return;
 		}
 	}
 }
 
 void CGamePlayerEquip::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	EquipPlayer( pActivator );
+	if( m_iEquipMode || !pActivator )
+		return;
+	EHANDLE equipHandle;
+	equipHandle = this;
+	if( !RuleHandleAvailable( equipHandle, this ) )
+		return;
+	const BOOL replace = ( pev->spawnflags & SF_PLAYEREQUIP_REPLACE ) != 0;
+	if( replace && !pActivator->IsPlayer() )
+	{
+		for( int index = 1; index <= gpGlobals->maxClients; ++index )
+		{
+			EquipPlayer( UTIL_PlayerByIndex( index ), TRUE );
+			if( !RuleHandleAvailable( equipHandle, this ) )
+				return;
+		}
+	}
+	else
+		EquipPlayer( pActivator, replace );
+}
+
+BOOL UTIL_ApplySpawnEquipment( CBasePlayer *pPlayer )
+{
+	BOOL allowDefault = TRUE;
+	if( !pPlayer )
+		return allowDefault;
+	EHANDLE playerHandle;
+	playerHandle = pPlayer;
+	if( !RuleHandleAvailable( playerHandle, pPlayer ) )
+		return FALSE;
+	CBaseEntity *pEntity = NULL;
+	while( ( pEntity = UTIL_FindEntityByClassname( pEntity, "game_player_equip" ) ) )
+	{
+		CGamePlayerEquip *pEquip = static_cast<CGamePlayerEquip *>( pEntity );
+		if( !pEquip->CanEquipOnSpawn( pPlayer ) )
+			continue;
+		EHANDLE equipHandle;
+		equipHandle = pEquip;
+		if( !RuleHandleAvailable( equipHandle, pEquip ) )
+			continue;
+		pEquip->Touch( pPlayer );
+		if( !RuleHandleAvailable( playerHandle, pPlayer ) || !RuleHandleAvailable( equipHandle, pEquip ) )
+			return FALSE;
+		const BOOL keepsDefault = ( pEquip->pev->spawnflags & SF_PLAYEREQUIP_ALLOWDEFAULT ) != 0;
+		allowDefault = allowDefault && keepsDefault;
+	}
+	return allowDefault;
 }
 
 //
@@ -860,7 +1019,7 @@ const char *CGamePlayerTeam::TargetTeamName( const char *pszTargetName )
 
 void CGamePlayerTeam::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	if( !CanFireForActivator( pActivator ) )
+	if( !pActivator || !CanFireForActivator( pActivator ) )
 		return;
 
 	if( pActivator->IsPlayer() )

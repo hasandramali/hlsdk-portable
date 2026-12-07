@@ -38,6 +38,7 @@ extern "C" void DLLEXPORT IN_MouseEvent( int mstate )
 
 extern "C" void DLLEXPORT IN_ClearStates( void )
 {
+	gHUD.m_TouchOrbit.EndMouseMove();
 	currentInput->IN_ClearStates();
 }
 

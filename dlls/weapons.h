@@ -17,8 +17,13 @@
 #define WEAPONS_H
 
 #include "effects.h"
+#include "weaponinfo.h"
 
 class CBasePlayer;
+class CWeaponBox;
+#if !CLIENT_DLL
+CBaseEntity *CreateWeaponDropEntity( const char *name, const Vector &origin, const Vector &angles, edict_t *owner );
+#endif
 extern int gmsgWeapPickup;
 
 void DeactivateSatchels( CBasePlayer *pOwner );
@@ -78,6 +83,7 @@ public:
 #define WEAPON_TRIPMINE			13
 #define	WEAPON_SATCHEL			14
 #define	WEAPON_SNARK			15
+#define WEAPON_MEDKIT            18
 
 #define WEAPON_ALLWEAPONS		(~(1<<WEAPON_SUIT))
 
@@ -175,8 +181,14 @@ typedef	enum
 
 	BULLET_MONSTER_9MM,
 	BULLET_MONSTER_MP5,
-	BULLET_MONSTER_12MM
+	BULLET_MONSTER_12MM,
+	BULLET_PLAYER_EAGLE,
+	BULLET_PLAYER_SNIPER,
+	BULLET_PLAYER_556,
+	BULLET_PLAYER_UZI
 } Bullet;
+
+void SvenM249ResetModelCache();
 
 #define ITEM_FLAG_SELECTONEMPTY		1
 #define ITEM_FLAG_NOAUTORELOAD		2
@@ -185,7 +197,7 @@ typedef	enum
 #define ITEM_FLAG_EXHAUSTIBLE		16 // A player can totally exhaust their ammo supply and lose this weapon
 #define ITEM_FLAG_NOAUTOSWITCHTO	32
 
-#define WEAPON_IS_ONTARGET 0x40
+#define WEAPON_IS_ONTARGET 3
 
 typedef struct
 {
@@ -201,6 +213,10 @@ typedef struct
 	int		iFlags;
 	int		iWeight;// this value used to determine this weapon's importance in autoselection.
 } ItemInfo;
+
+void UTIL_SendCurrentWeapon( entvars_t *recipient, int state, int weaponId, int clip, int secondaryClip );
+void UTIL_ClearCurrentWeapon( entvars_t *recipient );
+void UTIL_SendWeaponList( entvars_t *recipient, const ItemInfo &info, int primaryAmmo, int secondaryAmmo );
 
 typedef struct
 {
@@ -242,6 +258,12 @@ public:
 	virtual void ItemPostFrame( void ) { return; }		// called each frame by the player PostThink
 
 	virtual void Drop( void );
+#if !CLIENT_DLL
+	virtual BOOL HasExtraDrop() const { return FALSE; }
+	virtual BOOL PackDrop( CWeaponBox *box );
+	virtual float GetMovementSpeedReduction() const { return 0; }
+	virtual BOOL BlocksJump() const { return FALSE; }
+#endif
 	virtual void Kill( void );
 	virtual void AttachToPlayer ( CBasePlayer *pPlayer );
 
@@ -298,6 +320,10 @@ public:
 	BOOL AddSecondaryAmmo( int iCount, char *szName, int iMaxCarry );
 
 	virtual void UpdateItemInfo( void ) {};	// updates HUD state
+	virtual int GetSecondaryClip( void ) const { return -1; }
+	virtual int GetWeaponHUDFlags( void ) const { return 0; }
+	virtual int GetWeaponZoomState( void ) const { return 0; }
+	virtual void GetWeaponPredictionData( weapon_data_s *data ) const;
 
 	int m_iPlayEmptySound;
 	int m_fFireOnEmpty;		// True when the gun is empty and the player is still holding down the
@@ -311,11 +337,19 @@ public:
 	virtual BOOL IsUseable( void );
 	BOOL DefaultDeploy( const char *szViewModel, const char *szWeaponModel, int iAnim, const char *szAnimExt, int skiplocal = 0, int body = 0 );
 	int DefaultReload( int iClipSize, int iAnim, float fDelay, int body = 0 );
+#if !CLIENT_DLL
+	int TransferReloadAmmo( int maximumClip, int &clip, int ammoType );
+	BOOL StartReload( int maximumClip, int animation, float delay, int body, int currentClip, int ammoType );
+#endif
 
 	virtual void ItemPostFrame( void );	// called each frame by the player PostThink
 	// called by CBasePlayerWeapons ItemPostFrame()
 	virtual void PrimaryAttack( void ) { return; }				// do "+ATTACK"
 	virtual void SecondaryAttack( void ) { return; }			// do "+ATTACK2"
+#if !CLIENT_DLL
+	virtual void TertiaryAttack( void ) {}
+	float m_flNextTertiaryAttack = 0;
+#endif
 	virtual void Reload( void ) { return; }						// do "+RELOAD"
 	virtual void WeaponIdle( void ) { return; }					// called when no buttons pressed
 	virtual int UpdateClientData( CBasePlayer *pPlayer );		// sends hud info to client dll, if things have changed
@@ -341,6 +375,7 @@ public:
 	int		m_iSecondaryAmmoType;								// "secondary" ammo index into players m_rgAmmo[]
 	int		m_iClip;											// number of shots left in the primary weapon clip, -1 it not used
 	int		m_iClientClip;										// the last version of m_iClip sent to hud dll
+	int		m_iClientClip2 = -1;
 	int		m_iClientWeaponState;								// the last version of the weapon state sent to hud dll (is current weapon, is on target)
 	int		m_fInReload;										// Are we in the middle of a reload;
 
@@ -350,6 +385,16 @@ public:
 	float	m_flPrevPrimaryAttack;
 	float	m_flLastFireTime;
 };
+
+inline void CBasePlayerWeapon::GetWeaponPredictionData( weapon_data_s *data ) const
+{
+	data->fuser1 = pev->fuser1;
+	data->fuser2 = m_flStartThrow;
+	data->fuser3 = m_flReleaseThrow;
+	data->iuser1 = m_chargeReady;
+	data->iuser2 = m_fInAttack;
+	data->iuser3 = m_fireState;
+}
 
 class CBasePlayerAmmo : public CBaseEntity
 {
@@ -441,6 +486,7 @@ public:
 	BOOL HasWeapon( CBasePlayerItem *pCheckItem );
 	BOOL PackWeapon( CBasePlayerItem *pWeapon );
 	BOOL PackAmmo( int iszName, int iCount );
+	int PackAmmoCount( int iszName, int iCount );
 
 	CBasePlayerItem	*m_rgpPlayerItems[MAX_ITEM_TYPES];// one slot for each 
 
@@ -523,6 +569,11 @@ private:
 class CPython : public CBasePlayerWeapon
 {
 public:
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
 	void Spawn( void );
 	void Precache( void );
 	int iItemSlot( void ) { return 2; }
@@ -537,6 +588,7 @@ public:
 	float m_flSoundDelay;
 
 	BOOL m_fInZoom;// don't save this. 
+	int GetWeaponZoomState( void ) const { return m_fInZoom; }
 
 	virtual BOOL UseDecrement( void )
 	{
@@ -548,7 +600,11 @@ public:
 	}
 
 private:
+#if !CLIENT_DLL
+	float m_flDamageOverride;
+#endif
 	unsigned short m_usFirePython;
+	unsigned short m_usClCheck;
 };
 
 class CMP5 : public CBasePlayerWeapon
@@ -602,6 +658,7 @@ public:
 	void WeaponIdle( void );
 
 	int m_fInZoom; // don't save this
+	int GetWeaponZoomState( void ) const { return m_fInZoom; }
 
 	virtual BOOL UseDecrement( void )
 	{ 
@@ -667,6 +724,17 @@ public:
 	void EXPORT Revive( void );
 
 	static CLaserSpot *CreateSpot( void );
+};
+
+class CSvenEagleSpot : public CBaseEntity
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int ObjectCaps( void ) { return FCAP_DONT_SAVE; }
+	void Suspend( float duration );
+	void EXPORT Revive( void );
+	static CSvenEagleSpot *CreateSpot( void );
 };
 
 class CRpg : public CBasePlayerWeapon

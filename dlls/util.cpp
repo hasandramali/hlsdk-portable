@@ -31,6 +31,25 @@
 #include "weapons.h"
 #include "gamerules.h"
 #include "byteswap.h"
+#include <errno.h>
+#include <limits.h>
+
+BOOL UTIL_ParseInteger( const char *text, int *result )
+{
+	if( !text || !result )
+		return FALSE;
+	errno = 0;
+	char *end;
+	const long value = strtol( text, &end, 10 );
+	if( end == text || errno == ERANGE || value < INT_MIN || value > INT_MAX )
+		return FALSE;
+	while( isspace( (unsigned char)*end ) )
+		++end;
+	if( *end )
+		return FALSE;
+	*result = (int)value;
+	return TRUE;
+}
 
 float UTIL_WeaponTimeBase( void )
 {

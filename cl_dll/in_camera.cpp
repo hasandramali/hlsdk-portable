@@ -654,6 +654,7 @@ void CAM_ToThirdPerson( void )
 
 void CAM_ToFirstPerson( void ) 
 { 
+	gHUD.m_TouchOrbit.Cancel();
 	cam_thirdperson = 0;
 	cam_idealview = VIEW_FIRSTPERSON;
 	
@@ -723,6 +724,7 @@ void CAM_Init( void )
 
 void CAM_ClearStates( void )
 {
+	gHUD.m_TouchOrbit.Cancel();
 	vec3_t viewangles;
 
 	gEngfuncs.GetViewAngles( (float *)viewangles );
@@ -756,45 +758,14 @@ void CAM_ClearStates( void )
 
 void CAM_StartMouseMove( void )
 {
-	float flSensitivity;
-
-	//only move the cam with mouse if we are in third person.
-	if( cam_thirdperson )
-	{
-		//set appropriate flags and initialize the old mouse position
-		//variables for mouse camera movement
-		if( !cam_mousemove )
-		{
-			cam_mousemove = 1;
-			iMouseInUse = 1;
-			GetCursorPos( &cam_mouse );
-
-			if( ( flSensitivity = gHUD.GetSensitivity() ) != 0 )
-			{
-				cam_old_mouse_x = cam_mouse.x * flSensitivity;
-				cam_old_mouse_y = cam_mouse.y * flSensitivity;
-			}
-			else
-			{
-				cam_old_mouse_x = cam_mouse.x;
-				cam_old_mouse_y = cam_mouse.y;
-			}
-		}
-	}
-	//we are not in 3rd person view..therefore do not allow camera movement
-	else
-	{   
-		cam_mousemove = 0;
-		iMouseInUse = 0;
-	}
+	gHUD.m_TouchOrbit.StartMouseMove();
 }
 
 //the key has been released for camera movement
 //tell the engine that mouse camera movement is off
 void CAM_EndMouseMove( void )
 {
-	cam_mousemove = 0;
-	iMouseInUse = 0;
+	gHUD.m_TouchOrbit.EndMouseMove();
 }
 
 //----------------------------------------------------------
