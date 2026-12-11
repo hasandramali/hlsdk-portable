@@ -1,0 +1,44 @@
+#ifndef SVEN_SHOCKRIFLE_H
+#define SVEN_SHOCKRIFLE_H
+
+class CSvenShockRifle : public CBasePlayerWeapon
+{
+public:
+	void Spawn();
+	void Precache();
+	int GetItemInfo( ItemInfo *info );
+	int ObjectCaps() { return FCAP_IMPULSE_USE; }
+	int iItemSlot() { return 4; }
+	BOOL UseDecrement() { return FALSE; }
+	int AddToPlayer( CBasePlayer *player );
+	BOOL Deploy();
+	void ItemPostFrame();
+	void WeaponIdle();
+	void Holster( int skiplocal = 0 );
+	void UpdateOnRemove();
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+	BOOL SpendCharges( int amount );
+	BOOL DecayCharge();
+	int Charges();
+
+private:
+	CBasePlayer *Owner();
+	static BOOL Valid( EHANDLE &self, unsigned generation, const CSvenShockRifle *expected );
+	void StopBeam();
+	void PrimedOff();
+	void Deplete();
+	EHANDLE m_hOwner;
+	EHANDLE m_hMuzzles[4];
+	BOOL m_fPrimed;
+	BOOL m_fDepleted;
+	int m_iBeamState;
+	float m_flDamageOverride;
+	float m_flArmorRecharge;
+	float m_flNextDecay;
+	float m_flNextConsume;
+	unsigned short m_usFire, m_usBeam;
+};
+
+#endif

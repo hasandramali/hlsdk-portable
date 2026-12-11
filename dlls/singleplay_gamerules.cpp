@@ -36,6 +36,7 @@ extern int gmsgMOTD;
 CHalfLifeRules::CHalfLifeRules( void )
 {
 	SERVER_COMMAND( "exec spserver.cfg\n" );
+	CSvenMapConfig::InitializeSkillSettings( STRING( gpGlobals->mapname ) );
 	RefreshSkillData();
 }
 

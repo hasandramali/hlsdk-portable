@@ -16,6 +16,7 @@ class CSvenMapConfig
 public:
 	void Clear() { m_Records.reset(); }
 	void Initialize( const char *mapName );
+	static void InitializeSkillSettings( const char *mapName );
 	bool LoadMap( const char *mapName );
 	void Precache() const;
 	void Apply( CBasePlayer *player ) const;

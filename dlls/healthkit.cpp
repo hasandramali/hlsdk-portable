@@ -21,6 +21,7 @@
 #include "nodes.h"
 #include "player.h"
 #include "items.h"
+#include <cmath>
 #include "gamerules.h"
 #include "game.h"
 
@@ -71,6 +72,8 @@ BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
 	}
 
 	const float amount = pev->health > 0 ? pev->health : gSkillData.healthkitCapacity;
+	if( !std::isfinite( amount ) || amount <= 0 )
+		return FALSE;
 	if( pPlayer->TakeHealthWithLimit( amount, m_iHealthCap ) )
 	{
 		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );

@@ -478,7 +478,11 @@ cvar_t sk_556_bullet = { "sk_556_bullet", "0", FCVAR_SERVER };
 cvar_t sk_plr_9mmAR_grenade = { "sk_plr_9mmAR_grenade", "0", FCVAR_SERVER };
 cvar_t sk_plr_uzi = { "sk_plr_uzi", "0", FCVAR_SERVER };
 cvar_t sk_plr_shockrifle = { "sk_plr_shockrifle", "0", FCVAR_SERVER };
+static cvar_t sk_plr_shockrifle_beam = { "sk_plr_shockrifle_beam", "0", FCVAR_SERVER };
+static cvar_t sk_plr_shockrifle_recharge = { "sk_plr_shockrifle_recharge", "0", FCVAR_SERVER };
 cvar_t sk_shocktrooper_maxcharge = { "sk_shocktrooper_maxcharge", "0", FCVAR_SERVER };
+static cvar_t sk_shockroach_dmg_xpl_touch = { "sk_shockroach_dmg_xpl_touch", "0", FCVAR_SERVER };
+static cvar_t sk_shockroach_dmg_xpl_splash = { "sk_shockroach_dmg_xpl_splash", "0", FCVAR_SERVER };
 
 void GameDLLInit( void )
 {
@@ -493,7 +497,11 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sk_plr_9mmAR_grenade );
 	CVAR_REGISTER( &sk_plr_uzi );
 	CVAR_REGISTER( &sk_plr_shockrifle );
+	CVAR_REGISTER( &sk_plr_shockrifle_beam );
+	CVAR_REGISTER( &sk_plr_shockrifle_recharge );
 	CVAR_REGISTER( &sk_shocktrooper_maxcharge );
+	CVAR_REGISTER( &sk_shockroach_dmg_xpl_touch );
+	CVAR_REGISTER( &sk_shockroach_dmg_xpl_splash );
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );
 	g_psv_allow_autoaim = CVAR_GET_POINTER( "sv_allow_autoaim" );

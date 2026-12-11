@@ -31,16 +31,17 @@
 
 #include "ammohistory.h"
 #include "weaponinfo.h"
+#include "sven_badges.h"
 
 extern cvar_t *cl_lw;
+extern int g_bSvenLocalWeapons;
 
 static bool LocalWeaponsEnabled( void )
 {
-	return cl_lw && cl_lw->value != 0.0f;
+	return g_bSvenLocalWeapons && cl_lw && cl_lw->value != 0.0f;
 }
 
 // cl_lw 1: weapon_data is the server's own ownership list (client.dll 0x10003be0).
-extern int g_bSvenLocalWeapons;
 extern WEAPON *gpActiveSel, *gpLastSel;
 
 // Modded servers routinely send the stock Sven weapons in a different HUD
@@ -500,7 +501,7 @@ DECLARE_MESSAGE( m_Ammo, WeaponSpr )	// Sven weapon sprite payload, [SHORT id][S
 DECLARE_MESSAGE( m_Ammo, ServerVer )	// Sven server version, [STRING]
 DECLARE_MESSAGE( m_Ammo, MapList )	// Sven chunked map-vote list
 DECLARE_MESSAGE( m_Ammo, ClServerInfo )	// Sven server info, [BYTE][LONG][STRING44]
-DECLARE_MESSAGE( m_Ammo, ClExtrasInfo )	// Sven custom HUD table (grammar TBD; consume only)
+DECLARE_MESSAGE( m_Ammo, ClExtrasInfo )
 
 DECLARE_COMMAND( m_Ammo, Slot1 )
 DECLARE_COMMAND( m_Ammo, Slot2 )
@@ -642,6 +643,7 @@ void CHudAmmo::Think( void )
 	{
 		s_iLastLocalWeapons = (int)LocalWeaponsEnabled();
 		gWR.DropAllWeapons();
+		gWR.iOldWeaponBits = 0;
 		gpActiveSel = gpLastSel = NULL;
 	}
 
@@ -1226,6 +1228,7 @@ static struct
 //
 int CHudAmmo::MsgFunc_ClServerInfo( const char *pszName, int iSize, void *pbuf )
 {
+	SvenBadges_ServerInfo( pbuf, iSize );
 	BEGIN_READ( pbuf, iSize );
 
 	s_svenServerInfo.b = READ_BYTE();
@@ -1243,16 +1246,9 @@ int CHudAmmo::MsgFunc_ClServerInfo( const char *pszName, int iSize, void *pbuf )
 	return 1;
 }
 
-//
-// ClExtrasInfo -- Sven custom HUD table feed, svc 148. The payload goes
-// through a text/config parser (sscanf 5 values) in stock; the exact grammar
-// needs its own reverse pass, so consume only for now.
-//
 int CHudAmmo::MsgFunc_ClExtrasInfo( const char *pszName, int iSize, void *pbuf )
 {
-	if( gEngfuncs.pfnGetCvarFloat( "cl_goldsrc_debug" ) >= 1.0f )
-		gEngfuncs.Con_Printf( "TEMP-DIAG ClExtrasInfo stub size=%d\n", iSize );
-
+	SvenBadges_Receive( pbuf, iSize );
 	return 1;
 }
 

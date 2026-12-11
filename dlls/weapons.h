@@ -279,6 +279,9 @@ public:
 
 	CBasePlayer	*m_pPlayer;
 	CBasePlayerItem *m_pNext;
+#if !CLIENT_DLL
+	BOOL m_bExclusiveHold;
+#endif
 	int		m_iId;												// WEAPON_???
 
 	virtual int iItemSlot( void ) { return 0; }			// return 0 to MAX_ITEMS_SLOTS, used in hud

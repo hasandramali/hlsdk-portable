@@ -45,6 +45,8 @@ else()
 endif()
 
 set (SVDLL_SOURCES
+	sven_shockrifle.cpp
+	sven_weapon_grant.cpp
 	sven_mapconfig.cpp
 	sven_medkit.cpp
 	sven_eagle.cpp
@@ -55,6 +57,7 @@ set (SVDLL_SOURCES
 	sven_uzi.cpp
 	sven_minigun.cpp
 	sven_shockbeam.cpp
+	sven_shockroach.cpp
 	sven_shockrifle_effects.cpp
 	sven_revive.cpp
 	sven_monster_revive.cpp

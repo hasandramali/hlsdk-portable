@@ -53,6 +53,7 @@
 
 #include "vgui_int.h"
 #include "vgui_TeamFortressViewport.h"
+#include "sven_badges.h"
 #include "vgui_ScorePanel.h"
 #include "vgui_SpectatorPanel.h"
 
@@ -2045,6 +2046,7 @@ int TeamFortressViewport::MsgFunc_RandomPC( const char *pszName, int iSize, void
 
 int TeamFortressViewport::MsgFunc_ServerName( const char *pszName, int iSize, void *pbuf )
 {
+	SvenBadges_ServerName( pbuf, iSize );
 	BEGIN_READ( pbuf, iSize );
 
 	strlcpy( m_szServerName, READ_STRING(), sizeof( m_szServerName ));

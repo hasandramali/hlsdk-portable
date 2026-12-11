@@ -20,6 +20,7 @@
 
 #include "hud.h"
 #include "sven_ui.h"
+#include "sven_badges.h"
 #include "cl_util.h"
 #include <string.h>
 #include <stdio.h>
@@ -409,6 +410,7 @@ extern void SvenEffects_Init();
 // scoreboard.cpp (excluded from VGUI builds), so the symbol always links.
 void HUD_ResetPlayerExtraInfo( void )
 {
+	SvenBadges_Reset();
 	memset( g_PlayerExtraInfo, 0, sizeof g_PlayerExtraInfo );
 
 	// Unknown, not dead: the server itself sends health=-128 as "pending"

@@ -259,6 +259,12 @@ void CSvenMapConfig::Initialize( const char *mapName )
 		temporary.ApplyServerSettings();
 	if( LoadMap( mapName ) )
 		ApplyServerSettings();
+	InitializeSkillSettings( mapName );
+}
+
+void CSvenMapConfig::InitializeSkillSettings( const char *mapName )
+{
+	CSvenMapConfig temporary;
 	const char *skillFile = CVAR_GET_STRING( "skillcfgfile" );
 	if( skillFile && *skillFile && temporary.LoadFile( skillFile ) )
 		temporary.ApplySkillSettings();

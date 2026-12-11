@@ -40,6 +40,7 @@
 #include "netadr.h"
 #include "pm_shared.h"
 #include "sven_shockrifle_effects.h"
+#include "sven_weapon_grant.h"
 #include <cmath>
 
 extern DLL_GLOBAL ULONG		g_ulModelIndexPlayer;
@@ -716,6 +717,7 @@ static int g_serveractive = 0;
 
 void ServerDeactivate( void )
 {
+	SvenResetWeaponGrants();
 	SvenResetShockRifleEffects();
 	ClearMultiDamage();
 	//ALERT( at_console, "ServerDeactivate()\n" );
@@ -737,6 +739,7 @@ void ServerDeactivate( void )
 
 void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 {
+	SvenResetWeaponGrants();
 	SvenResetShockRifleEffects();
 	ClearMultiDamage();
 	int		i;

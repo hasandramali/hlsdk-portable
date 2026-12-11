@@ -26,6 +26,7 @@
 #include "cl_entity.h"
 #include "vgui_TeamFortressViewport.h"
 #include "vgui_ScorePanel.h"
+#include "sven_badges.h"
 #include "vgui_helpers.h"
 #include "vgui_loadtga.h"
 #include "voice_status.h"
@@ -812,6 +813,7 @@ void ScorePanel::FillGrid()
 					pLabel->setFgColor(255, 255, 255, 0);
 
 					{
+						SvenBadges_Validate( m_iSortedRows[row] );
 						const extra_player_info_t &extra = g_PlayerExtraInfo[m_iSortedRows[row]];
 						if( extra.showPrivilege && extra.privilege >= 1 && extra.privilege <= 6 )
 							pLabel->setImage( m_PrivilegeIcons[extra.privilege - 1] );

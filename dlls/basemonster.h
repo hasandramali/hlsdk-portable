@@ -195,7 +195,11 @@ public:
 	BOOL FScheduleValid( void );
 	void ClearSchedule( void );
 	BOOL FScheduleDone( void );
+#if !CLIENT_DLL
+	virtual void ChangeSchedule( Schedule_t *pNewSchedule );
+#else
 	void ChangeSchedule( Schedule_t *pNewSchedule );
+#endif
 	void NextScheduledTask( void );
 	Schedule_t *ScheduleInList( const char *pName, Schedule_t **pList, int listCount );
 

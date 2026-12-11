@@ -4,11 +4,25 @@
 #include "weapons.h"
 #include "player.h"
 #include "effects.h"
+#include "customentity.h"
 #include "sven_shockrifle_effects.h"
 #include <cmath>
 
 static CBasePlayerWeapon *shockAreaWeapons[8];
 static unsigned shockAreaGeneration;
+static const char *const shockSparkSounds[] =
+{
+	"buttons/spark1.wav", "buttons/spark2.wav", "buttons/spark3.wav",
+	"buttons/spark4.wav", "buttons/spark5.wav", "buttons/spark6.wav"
+};
+
+void SvenPrecacheShockRifleEffects()
+{
+	PRECACHE_MODEL( "sprites/blueflare1.spr" );
+	PRECACHE_MODEL( "sprites/lgtning.spr" );
+	for( unsigned index = 0; index < ARRAYSIZE( shockSparkSounds ); ++index )
+		PRECACHE_SOUND( shockSparkSounds[index] );
+}
 
 class ShockAreaScope
 {
@@ -50,6 +64,11 @@ void SvenResetShockRifleEffects()
 	for( unsigned index = 0; index < ARRAYSIZE( shockAreaWeapons ); ++index )
 		shockAreaWeapons[index] = NULL;
 	++shockAreaGeneration;
+}
+
+unsigned SvenShockRifleEffectsGeneration()
+{
+	return shockAreaGeneration;
 }
 
 static BOOL ShockAreaFiniteVector( const Vector &value )
@@ -201,7 +220,7 @@ CSprite *SvenCreateShockRifleMuzzleSprite( CBasePlayerWeapon *weapon, int attach
 	if( !contextValid() || ownerIndex <= 0 || ownerIndex >= gpGlobals->maxEntities )
 		return NULL;
 	CSprite *sprite = CSprite::SpriteCreate( "sprites/blueflare1.spr", g_vecZero, FALSE );
-	if( !sprite )
+	if( !scope.Entered() || !sprite )
 		return NULL;
 	EHANDLE spriteHandle;
 	spriteHandle = sprite;
@@ -216,10 +235,223 @@ CSprite *SvenCreateShockRifleMuzzleSprite( CBasePlayerWeapon *weapon, int attach
 	sprite->SetScale( 0.5f );
 	sprite->SetTransparency( kRenderGlow, 96, 180, 255, 255, kRenderFxNoDissipation );
 	sprite->pev->framerate = 0;
-	sprite->pev->effects |= 0x8000;
+	sprite->pev->spawnflags |= SF_SPRITE_TEMPORARY;
 	sprite->pev->skin = ownerIndex;
 	sprite->pev->body = attachment;
 	sprite->pev->aiment = ownerHandle.Get();
 	sprite->pev->movetype = MOVETYPE_FOLLOW;
 	return sprite;
+}
+
+void SvenRemoveShockRifleMuzzleSprites( EHANDLE ( &sprites )[4] )
+{
+	const unsigned generation = shockAreaGeneration;
+	EHANDLE removed[4] = { sprites[0], sprites[1], sprites[2], sprites[3] };
+	for( unsigned index = 0; index < ARRAYSIZE( removed ); ++index )
+		sprites[index] = NULL;
+	for( unsigned index = 0; index < ARRAYSIZE( removed ); ++index )
+	{
+		if( generation != shockAreaGeneration )
+			return;
+		if( UTIL_IsValidEntity( removed[index].Get() ) )
+		{
+			CBaseEntity *sprite = CBaseEntity::Instance( removed[index].Get() );
+			if( sprite )
+				UTIL_Remove( sprite );
+		}
+	}
+}
+
+BOOL SvenEnsureShockRifleMuzzleSprites( CBasePlayerWeapon *weapon, EHANDLE ( &sprites )[4] )
+{
+	if( !weapon || !weapon->m_pPlayer )
+		return FALSE;
+	const unsigned generation = shockAreaGeneration;
+	CBasePlayer *owner = weapon->m_pPlayer;
+	EHANDLE self, ownerHandle, created[4] = {};
+	self = weapon;
+	ownerHandle = owner;
+	const auto weaponExists = [&]() -> BOOL
+	{
+		return generation == shockAreaGeneration && UTIL_IsValidEntity( self.Get() ) &&
+			CBaseEntity::Instance( self.Get() ) == weapon;
+	};
+	const auto contextValid = [&]() -> BOOL
+	{
+		return weaponExists() && UTIL_IsValidEntity( ownerHandle.Get() ) &&
+			CBaseEntity::Instance( ownerHandle.Get() ) == owner &&
+			weapon->m_pPlayer == owner && owner->m_pActiveItem == weapon;
+	};
+	const auto discardCreated = [&]()
+	{
+		if( generation != shockAreaGeneration )
+			return;
+		if( weaponExists() )
+			for( unsigned index = 0; index < ARRAYSIZE( created ); ++index )
+				if( created[index].Get() && sprites[index].Get() == created[index].Get() )
+					sprites[index] = NULL;
+		SvenRemoveShockRifleMuzzleSprites( created );
+	};
+	if( !contextValid() )
+		return FALSE;
+	BOOL complete = TRUE;
+	for( unsigned index = 0; index < ARRAYSIZE( created ); ++index )
+	{
+		if( !contextValid() )
+		{
+			discardCreated();
+			return FALSE;
+		}
+		if( UTIL_IsValidEntity( sprites[index].Get() ) && CBaseEntity::Instance( sprites[index].Get() ) )
+			continue;
+		sprites[index] = NULL;
+		CSprite *sprite = SvenCreateShockRifleMuzzleSprite( weapon, index + 1 );
+		if( !contextValid() )
+		{
+			discardCreated();
+			return FALSE;
+		}
+		if( !sprite )
+		{
+			complete = FALSE;
+			continue;
+		}
+		EHANDLE pending[4] = {};
+		pending[0] = sprite;
+		if( UTIL_IsValidEntity( sprites[index].Get() ) && CBaseEntity::Instance( sprites[index].Get() ) &&
+			CBaseEntity::Instance( sprites[index].Get() ) != sprite )
+		{
+			SvenRemoveShockRifleMuzzleSprites( pending );
+			complete = FALSE;
+			continue;
+		}
+		sprites[index] = sprite;
+		created[index] = sprite;
+	}
+	if( !contextValid() )
+	{
+		discardCreated();
+		return FALSE;
+	}
+	return complete;
+}
+
+void SvenShockRifleLowChargeEffects( CBasePlayerWeapon *weapon )
+{
+	if( !weapon || !weapon->m_pPlayer )
+		return;
+	ShockAreaScope scope( weapon );
+	if( !scope.Entered() )
+		return;
+	CBasePlayer *owner = weapon->m_pPlayer;
+	EHANDLE self, ownerHandle;
+	self = weapon;
+	ownerHandle = owner;
+	const int ammo = weapon->m_iPrimaryAmmoType;
+	if( ammo < 0 || ammo >= MAX_AMMO_SLOTS )
+		return;
+	const int charge = owner->m_rgAmmo[ammo];
+	if( charge < 0 || charge >= 30 )
+		return;
+	const unsigned seed = owner->random_seed;
+	const auto contextValid = [&]() -> BOOL
+	{
+		return scope.Entered() && UTIL_IsValidEntity( self.Get() ) && UTIL_IsValidEntity( ownerHandle.Get() ) &&
+			CBaseEntity::Instance( self.Get() ) == weapon && CBaseEntity::Instance( ownerHandle.Get() ) == owner &&
+			weapon->m_pPlayer == owner && owner->m_pActiveItem == weapon &&
+			weapon->m_iPrimaryAmmoType == ammo && owner->m_rgAmmo[ammo] == charge && owner->random_seed == seed &&
+			owner->pev->deadflag == DEAD_NO && std::isfinite( owner->pev->health ) && owner->pev->health > 0 &&
+			std::isfinite( gpGlobals->time ) && std::isfinite( gpGlobals->time + 0.05f );
+	};
+	if( !contextValid() )
+		return;
+	const float fraction = Q_min( ( 30 - charge ) / 5.0f, 1.0f );
+	const float gate = UTIL_SharedRandomFloat( seed, 0, 1 );
+	if( !contextValid() || !std::isfinite( gate ) || gate < 0 || gate >= fraction )
+		return;
+	const int attachment = RANDOM_LONG( 1, 4 );
+	if( !contextValid() || attachment < 1 || attachment > 4 )
+		return;
+	const int baseWidth = (int)( 5 + 20 * fraction );
+	const float width = UTIL_SharedRandomFloat( seed, baseWidth, baseWidth + 30 * fraction );
+	if( !contextValid() || !std::isfinite( width ) || width < baseWidth || width > baseWidth + 30 * fraction )
+		return;
+	Vector angles = owner->pev->v_angle;
+	angles.x *= 9;
+	if( !ShockAreaFiniteVector( angles ) )
+		return;
+	UTIL_MakeVectors( angles );
+	if( !contextValid() )
+		return;
+	const Vector forward = gpGlobals->v_forward, right = gpGlobals->v_right;
+	const Vector source = owner->GetGunPosition();
+	if( !contextValid() || !ShockAreaFiniteVector( source ) ||
+		!ShockAreaFiniteVector( forward ) || !ShockAreaFiniteVector( right ) )
+		return;
+	const float jitter = 8 + 16 * fraction;
+	Vector offset;
+	for( int axis = 0; axis < 3; ++axis )
+	{
+		offset[axis] = UTIL_SharedRandomFloat( seed, -jitter, jitter );
+		if( !contextValid() || !std::isfinite( offset[axis] ) || offset[axis] < -jitter || offset[axis] > jitter )
+			return;
+	}
+	const Vector point = source + forward * 24 + right * 4 + offset;
+	const float now = gpGlobals->time;
+	if( !ShockAreaFiniteVector( point ) || !std::isfinite( now ) || !std::isfinite( now + 0.05f ) )
+		return;
+	const int ownerIndex = ENTINDEX( ownerHandle.Get() );
+	if( !contextValid() || ownerIndex <= 0 || ownerIndex > 0x0fff || ownerIndex >= gpGlobals->maxEntities )
+		return;
+	CBeam *beam = CBeam::BeamCreate( "sprites/lgtning.spr", (int)width );
+	if( !scope.Entered() )
+		return;
+	EHANDLE beamHandle;
+	beamHandle = beam;
+	const auto beamValid = [&]() -> BOOL
+	{
+		return scope.Entered() && UTIL_IsValidEntity( beamHandle.Get() ) &&
+			CBaseEntity::Instance( beamHandle.Get() ) == beam;
+	};
+	if( !contextValid() )
+	{
+		if( beamValid() )
+			UTIL_Remove( beam );
+		return;
+	}
+	if( beam && beamValid() )
+	{
+		beam->SetType( BEAM_ENTPOINT );
+		beam->SetStartPos( point );
+		beam->SetEndEntity( ownerIndex );
+		if( !contextValid() || !beamValid() )
+		{
+			if( beamValid() )
+				UTIL_Remove( beam );
+			return;
+		}
+		beam->SetStartAttachment( 0 );
+		beam->SetEndAttachment( attachment );
+		beam->RelinkBeam();
+		if( !contextValid() || !beamValid() )
+		{
+			if( beamValid() )
+				UTIL_Remove( beam );
+			return;
+		}
+		beam->pev->spawnflags |= SF_BEAM_TEMPORARY;
+		beam->SetFlags( BEAM_FSHADEIN );
+		beam->SetScrollRate( 50 );
+		beam->SetNoise( 100 );
+		beam->SetColor( 96, 180, 255 );
+		beam->LiveForTime( 0.05f );
+	}
+	const float soundGate = UTIL_SharedRandomFloat( seed, 0, 1 );
+	if( !contextValid() || !std::isfinite( soundGate ) || soundGate <= 0.7 || soundGate > 1 )
+		return;
+	const int sound = RANDOM_LONG( 0, ARRAYSIZE( shockSparkSounds ) - 1 );
+	if( !contextValid() || sound < 0 || sound >= (int)ARRAYSIZE( shockSparkSounds ) )
+		return;
+	EMIT_SOUND_DYN( ownerHandle.Get(), CHAN_AUTO, shockSparkSounds[sound], 1, ATTN_NORM, 0,
+		(int)( 100 + 20 * fraction ) );
 }
