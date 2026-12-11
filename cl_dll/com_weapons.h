@@ -25,6 +25,7 @@ float			UTIL_SharedRandomFloat( unsigned int seed, float low, float high );
 int				UTIL_SharedRandomLong( unsigned int seed, int low, int high );
 
 int				HUD_GetWeaponAnim( void );
+void HUD_ResetWeaponAnimation( void );
 bool HUD_IsPredictedWeaponReloading( void );
 void			HUD_SendWeaponAnim( int iAnim, int body, int force );
 void			HUD_PlaySound( const char *sound, float volume );

@@ -20,6 +20,7 @@
 #include "weapons.h"
 #include "nodes.h"
 #include "player.h"
+#include "../prediction_reset.h"
 
 #include "usercmd.h"
 #include "entity_state.h"
@@ -48,6 +49,9 @@ static globalvars_t Globals;
 
 static CBasePlayerWeapon *g_pWpns[MAX_WEAPONS];
 static int s_bEventsBound = 0;
+static int s_bPredictionReset = 1;
+static int s_iLastWeaponHealth;
+static float s_flSvenCommandEnd = 0.0f;
 
 int g_bSvenLocalWeapons = 0;
 bool HUD_IsPredictedWeaponReloading( void )
@@ -63,10 +67,18 @@ CBasePlayerWeapon *SvenWeapons_Find( int id );
 void SvenWeapons_Decode( int id, const weapon_data_t *data );
 void SvenWeapons_Encode( int id, weapon_data_t *data );
 
-void HUD_ClientWeaponsNewLevel( void )
+void HUD_ClientWeaponsVidInit( void )
 {
 	s_bEventsBound = 0;
+}
+
+extern "C" void DLLEXPORT HUD_ResetWeaponPrediction( void )
+{
+	s_bEventsBound = 0;
+	s_bPredictionReset = 1;
 	g_bSvenLocalWeapons = 0;
+	player.m_pActiveItem = NULL;
+	HUD_ResetWeaponAnimation();
 }
 
 float g_flApplyVel = 0.0;
@@ -606,7 +618,7 @@ Set up weapons, player and functions needed to run weapons code client-side.
 void HUD_InitClientWeapons( void )
 {
 	static int initialized = 0;
-	if( initialized )
+	if( initialized && !s_bPredictionReset )
 	{
 		// Event indices belong to one server's precache list.
 		if( !s_bEventsBound )
@@ -622,6 +634,30 @@ void HUD_InitClientWeapons( void )
 	}
 
 	initialized = 1;
+	s_bPredictionReset = 0;
+	num_ents = 0;
+	memset( g_pWpns, 0, sizeof( g_pWpns ) );
+	memset( CBasePlayerItem::ItemInfoArray, 0, sizeof( CBasePlayerItem::ItemInfoArray ) );
+	HUD_ResetPredictionEntity( player );
+	HUD_ResetPredictionEntity( g_Glock );
+	HUD_ResetPredictionEntity( g_Crowbar );
+	HUD_ResetPredictionEntity( g_Python );
+	HUD_ResetPredictionEntity( g_Mp5 );
+	HUD_ResetPredictionEntity( g_Crossbow );
+	HUD_ResetPredictionEntity( g_Shotgun );
+	HUD_ResetPredictionEntity( g_Rpg );
+	HUD_ResetPredictionEntity( g_Gauss );
+	HUD_ResetPredictionEntity( g_Egon );
+	HUD_ResetPredictionEntity( g_HGun );
+	HUD_ResetPredictionEntity( g_HandGren );
+	HUD_ResetPredictionEntity( g_Satchel );
+	HUD_ResetPredictionEntity( g_Tripmine );
+	HUD_ResetPredictionEntity( g_Snark );
+	s_iLastWeaponHealth = 0;
+	s_flSvenCommandEnd = 0;
+	g_flApplyVel = 0;
+	g_irunninggausspred = 0;
+	previousorigin = g_vecZero;
 	s_bEventsBound = 1;
 
 	// Set up pointer ( dummy object )
@@ -706,7 +742,6 @@ void HUD_SetLastOrg( void )
 
 enum { GAUSS_NO_AMMO_BURN = 1000 };
 static const float GAUSS_SVEN_FULL_CHARGE = 3.0f; // client.dll 0x1008a57c
-static float s_flSvenCommandEnd = 0.0f;
 
 // Field of view used by each zoomable weapon, 0 for the others.
 static int SvenZoomFov( int id )
@@ -901,7 +936,6 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
 	CBasePlayerWeapon *pWeapon = NULL;
 	CBasePlayerWeapon *pCurrent;
 	weapon_data_t nulldata = {0}, *pfrom, *pto;
-	static int lasthealth;
 
 	HUD_InitClientWeapons();
 
@@ -957,16 +991,16 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
 	// If so, run the appropriate player killed or spawn function
 	if( g_runfuncs )
 	{
-		if( to->client.health <= 0 && lasthealth > 0 )
+		if( to->client.health <= 0 && s_iLastWeaponHealth > 0 )
 		{
 			player.Killed( NULL, 0 );
 		}
-		else if( to->client.health > 0 && lasthealth <= 0 )
+		else if( to->client.health > 0 && s_iLastWeaponHealth <= 0 )
 		{
 			player.Spawn();
 		}
 
-		lasthealth = to->client.health;
+		s_iLastWeaponHealth = to->client.health;
 	}
 
 	// We are not predicting the current weapon, just bow out here.
@@ -1010,10 +1044,14 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
 		pCurrent->m_fInAttack = pfrom->iuser2;
 		pCurrent->m_fireState = pfrom->iuser3;
 
-		pCurrent->m_iSecondaryAmmoType = (int)from->client.vuser3[2];
-		pCurrent->m_iPrimaryAmmoType = (int)from->client.vuser4[0];
-		player.m_rgAmmo[pCurrent->m_iPrimaryAmmoType] = (int)from->client.vuser4[1];
-		player.m_rgAmmo[pCurrent->m_iSecondaryAmmoType] = (int)from->client.vuser4[2];
+		const float primaryType = from->client.vuser4[0];
+		const float secondaryType = from->client.vuser3[2];
+		pCurrent->m_iPrimaryAmmoType = primaryType >= 0 && primaryType < MAX_AMMO_SLOTS ? (int)primaryType : -1;
+		pCurrent->m_iSecondaryAmmoType = secondaryType >= 0 && secondaryType < MAX_AMMO_SLOTS ? (int)secondaryType : -1;
+		if( SvenValidAmmo( pCurrent->m_iPrimaryAmmoType ) )
+			player.m_rgAmmo[pCurrent->m_iPrimaryAmmoType] = (int)from->client.vuser4[1];
+		if( SvenValidAmmo( pCurrent->m_iSecondaryAmmoType ) )
+			player.m_rgAmmo[pCurrent->m_iSecondaryAmmoType] = (int)from->client.vuser4[2];
 
 		if( g_bSvenLocalWeapons )
 			SvenDecodeWeaponData( i, pCurrent, pfrom );

@@ -261,12 +261,12 @@ so the HUD can reinitialize itself.
 ==========================
 */
 
-void HUD_ClientWeaponsNewLevel( void );
+void HUD_ClientWeaponsVidInit( void );
 
 int DLLEXPORT HUD_VidInit( void )
 {
 	gHUD.VidInit();
-	HUD_ClientWeaponsNewLevel();
+	HUD_ClientWeaponsVidInit();
 #if USE_FAKE_VGUI
 	vgui::Panel* root=(vgui::Panel*)gEngfuncs.VGui_GetPanel();
 	if (root) {

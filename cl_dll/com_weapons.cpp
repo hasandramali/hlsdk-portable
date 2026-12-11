@@ -73,6 +73,13 @@ void COM_Log( const char *pszFile, const char *fmt, ... )
 //  server.
 static int g_currentanim;
 
+void HUD_ResetWeaponAnimation( void )
+{
+	g_currentanim = 0;
+	g_finalstate = NULL;
+	g_runfuncs = 0;
+}
+
 /*
 =====================
 HUD_SendWeaponAnim

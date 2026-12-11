@@ -15,6 +15,7 @@
 #include "r_efx.h"
 #include "../hud_iface.h"
 #include "../com_weapons.h"
+#include "../prediction_reset.h"
 
 void HUD_PrepEntity( CBaseEntity *pEntity, CBasePlayer *pWeaponOwner );
 
@@ -403,7 +404,7 @@ class CSvenM16 : public CSvenWeapon
 		m_flNextSecondaryAttack += 0.07f;
 	}
 public:
-	CSvenM16() : m_flBurst( 0 ), m_iGrenades( 0 ), m_iGrenadeLoaded( 1 ), m_iPendingAnim( 0 ) {}
+	CSvenM16() : m_flBurst( 0 ), m_iGrenades( 0 ), m_iGrenadeLoaded( 0 ), m_iPendingAnim( ANIM_GRENADE_RELOAD ) {}
 	int Id( void ) { return 25; }
 	int ClipSize( void ) { return CLIP; }
 	void Precache( void ) { CSvenWeapon::Precache(); m_usFire = PRECACHE_EVENT( 1, "events/m16a2.sc" ); }
@@ -1015,6 +1016,15 @@ void SvenPredictedSound( CBasePlayer *player, int sound, float volume, int chann
 
 void SvenWeapons_Prepare( CBasePlayer *owner )
 {
+	HUD_ResetPredictionEntity( g_Eagle );
+	HUD_ResetPredictionEntity( g_M249 );
+	HUD_ResetPredictionEntity( g_Sniper );
+	HUD_ResetPredictionEntity( g_M16 );
+	HUD_ResetPredictionEntity( g_Uzi );
+	HUD_ResetPredictionEntity( g_Minigun );
+	HUD_ResetPredictionEntity( g_Spore );
+	HUD_ResetPredictionEntity( g_Shock );
+	HUD_ResetPredictionEntity( g_Displacer );
 	for( CSvenWeapon *weapon : g_SvenWeapons )
 		HUD_PrepEntity( weapon, owner );
 }
