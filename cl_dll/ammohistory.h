@@ -70,25 +70,25 @@ public:
 	void AddWeapon( WEAPON *wp ) 
 	{ 
 		WEAPON *dst = &rgWeapons[wp->iId];
+		int gridPos = dst->iId ? dst->iGridPos : -1;
 
 		// Sven client.dll 0x100046a0 only refreshes the record; which cell it
 		// occupies is decided by the per-frame inventory pass
 		// (0x10003be0) from iSlot/iSlotPos. If the server moved the weapon to
 		// a different cell, detach the old one so it can't linger twice.
 		if( dst->iId && ( dst->iSlot != wp->iSlot || dst->iSlotPos != wp->iSlotPos ))
+		{
 			DropWeapon( dst );
+			gridPos = -1;
+		}
 
 		rgWeapons[wp->iId] = *wp;	
-		rgWeapons[wp->iId].iGridPos = -1; // let the inventory pass place it
+		rgWeapons[wp->iId].iGridPos = gridPos;
 		LoadWeaponSprites( &rgWeapons[wp->iId] );
 	}
 
 	void PickupWeapon( WEAPON *wp )
 	{
-		// Sven client.dll 0x10003be0 puts an owned weapon in the exact cell
-		// the server sent (rgSlots[iSlot][iSlotPos]) and never folds it into
-		// the first free position. Folding made the slot order depend on
-		// drop/pickup timing; the server's layout must win.
 		int b = wp->iSlot;
 		int p = wp->iSlotPos;
 
@@ -110,11 +110,8 @@ public:
 			rgSlots[b][p] = wp;
 			wp->iGridPos = p;
 		}
-		else if( wp->bStockSlot )
+		else
 		{
-			// A custom weapon claims the pinned stock cell (a mod may put its
-			// own weapon at 0/0). Sven would skip the stock weapon and hide it
-			// from the HUD, so take the next free position in the same row.
 			for( int alt = 0; alt < MAX_WEAPON_POSITIONS; alt++ )
 			{
 				if( !rgSlots[b][alt] )
@@ -125,10 +122,6 @@ public:
 				}
 			}
 			wp->iGridPos = -1;
-		}
-		else
-		{
-			wp->iGridPos = -1; // cell owned by another record; Sven skips it
 		}
 	}
 
@@ -160,9 +153,6 @@ public:
 
 	WEAPON* GetWeaponSlot( int slot, int pos ) { return rgSlots[slot][pos]; }
 
-	// Cycle position of a weapon inside its bucket. AddWeapon resets iGridPos so
-	// every WeaponList lets the inventory pass re-place the record; fall back to
-	// the server's iSlotPos until that happens.
 	static int GridPos( const WEAPON *wp )
 	{
 		if( !wp )
