@@ -84,7 +84,6 @@ set (CLDLL_SOURCES
 	hl/hl_weapons.cpp
 	hl/sven_weapons.cpp
 	sven_ui.cpp
-	sven_badges.cpp
 	sven_effects.cpp
 	ammo.cpp
 	ammo_secondary.cpp

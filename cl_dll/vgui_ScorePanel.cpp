@@ -26,7 +26,6 @@
 #include "cl_entity.h"
 #include "vgui_TeamFortressViewport.h"
 #include "vgui_ScorePanel.h"
-#include "sven_badges.h"
 #include "vgui_helpers.h"
 #include "vgui_loadtga.h"
 #include "voice_status.h"
@@ -70,8 +69,7 @@ public:
 SBColumnInfo g_ColumnInfo[NUM_COLUMNS] =
 {
 	{NULL,			1,			Label::a_east},		// tracker column
-	{NULL,			24,			Label::a_west},		// privilege
-	{NULL,			158,		Label::a_west},		// name
+	{NULL,			206,		Label::a_west},		// name
 	{NULL,			0,			Label::a_east},		// kills
 	{"#HEALTH",		50,			Label::a_east},		// health
 	{"#ARMOR",		42,			Label::a_east},		// armor
@@ -79,7 +77,6 @@ SBColumnInfo g_ColumnInfo[NUM_COLUMNS] =
 	{"#DEATHS",		42,			Label::a_east},		// deaths
 	{"#LATENCY",	46,			Label::a_east},		// latency
 	{"#VOICE",		40,			Label::a_east},		// voice
-	{NULL,			24,			Label::a_west},		// server operator
 	{NULL,			1,			Label::a_east},		// blank column to take up the slack
 };
 
@@ -116,13 +113,6 @@ ScorePanel::ScorePanel( int x, int y, int wide, int tall ) : Panel( x, y, wide, 
 	setBgColor( 0, 0, 0, 96 );
 	m_pCurrentHighlightLabel = NULL;
 	m_iHighlightRow = -1;
-	const char *iconNames[8] = { "1donor", "2donor", "3donor", "4contributor", "5artist", "6developer", "server_admin", "server_owner" };
-	for( int index = 0; index < 8; index++ )
-	{
-		char path[128];
-		snprintf( path, sizeof( path ), "gfx/icons/%s.tga", iconNames[index] );
-		m_PrivilegeIcons[index] = vgui_LoadTGA( path );
-	}
 
 	//m_pTrackerIcon = vgui_LoadTGANoInvertAlpha("gfx/vgui/640_scoreboardtracker.tga");
 
@@ -261,11 +251,7 @@ ScorePanel::ScorePanel( int x, int y, int wide, int tall ) : Panel( x, y, wide, 
 //-----------------------------------------------------------------------------
 // Purpose: Called each time a new level is started.
 //-----------------------------------------------------------------------------
-ScorePanel::~ScorePanel()
-{
-	for( int index = 0; index < 8; index++ )
-		delete m_PrivilegeIcons[index];
-}
+ScorePanel::~ScorePanel() = default;
 
 void ScorePanel::Initialize( void )
 {
@@ -742,7 +728,7 @@ void ScorePanel::FillGrid()
 			{
 				pLabel->setContentAlignment( vgui::Label::a_west );
 			}
-			else if (col == COLUMN_TRACKER || col == COLUMN_PRIVILEGE || col == COLUMN_SERVEROP)
+			else if (col == COLUMN_TRACKER)
 			{
 				pLabel->setContentAlignment( vgui::Label::a_center );
 			}
@@ -809,17 +795,6 @@ void ScorePanel::FillGrid()
 			{
 				switch (col)
 				{
-				case COLUMN_PRIVILEGE:
-					pLabel->setFgColor(255, 255, 255, 0);
-
-					{
-						SvenBadges_Validate( m_iSortedRows[row] );
-						const extra_player_info_t &extra = g_PlayerExtraInfo[m_iSortedRows[row]];
-						if( extra.showPrivilege && extra.privilege >= 1 && extra.privilege <= 6 )
-							pLabel->setImage( m_PrivilegeIcons[extra.privilege - 1] );
-					}
-					break;
-
 				case COLUMN_NAME:
 					/*
 					if (g_pTrackerUser)
@@ -960,16 +935,6 @@ void ScorePanel::FillGrid()
 				case COLUMN_VOICE:
 					sz[0] = 0;
 					GetClientVoiceMgr()->UpdateSpeakerImage(pLabel, m_iSortedRows[row]);
-					break;
-
-				case COLUMN_SERVEROP:
-					pLabel->setFgColor(255, 255, 255, 0);
-
-					{
-						unsigned char role = g_PlayerExtraInfo[m_iSortedRows[row]].serverOperator;
-						if( role )
-							pLabel->setImage( m_PrivilegeIcons[role == 1 ? 6 : 7] );
-					}
 					break;
 
 				default:

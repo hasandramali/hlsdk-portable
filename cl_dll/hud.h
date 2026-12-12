@@ -337,10 +337,6 @@ struct extra_player_info_t
 	char teamname[MAX_TEAM_NAME];
 	float health;
 	float armor;
-	unsigned char privilege;
-	unsigned char showPrivilege;
-	unsigned char serverOperator;
-	char padding;
 };
 
 struct team_info_t

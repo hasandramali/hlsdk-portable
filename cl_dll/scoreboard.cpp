@@ -498,13 +498,11 @@ int CHudScoreboard::MsgFunc_ScoreInfo( const char *pszName, int iSize, void *pbu
 	float health = READ_FLOAT();
 	float armor = READ_FLOAT();
 	short playerclass = READ_BYTE();
-	short showPrivilege = 0;
-	short serverOperator = 0;
 	short teamnumber;
 	if( iSize == 20 )
 	{
-		showPrivilege = READ_BYTE();
-		serverOperator = READ_BYTE();
+		READ_BYTE();
+		READ_BYTE();
 		teamnumber = playerclass >= 16 && playerclass <= 19 ? playerclass - 15 : 0;
 	}
 	else
@@ -520,10 +518,6 @@ int CHudScoreboard::MsgFunc_ScoreInfo( const char *pszName, int iSize, void *pbu
 		g_PlayerExtraInfo[cl].deaths = deaths;
 		g_PlayerExtraInfo[cl].armor = armor;
 		g_PlayerExtraInfo[cl].playerclass = playerclass;
-		if( iSize == 22 )
-			g_PlayerExtraInfo[cl].privilege = 0;
-		g_PlayerExtraInfo[cl].showPrivilege = showPrivilege >= 1;
-		g_PlayerExtraInfo[cl].serverOperator = serverOperator;
 		g_PlayerExtraInfo[cl].teamnumber = teamnumber;
 
 #if USE_VGUI

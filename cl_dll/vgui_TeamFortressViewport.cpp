@@ -53,7 +53,6 @@
 
 #include "vgui_int.h"
 #include "vgui_TeamFortressViewport.h"
-#include "sven_badges.h"
 #include "vgui_ScorePanel.h"
 #include "vgui_SpectatorPanel.h"
 
@@ -2046,7 +2045,6 @@ int TeamFortressViewport::MsgFunc_RandomPC( const char *pszName, int iSize, void
 
 int TeamFortressViewport::MsgFunc_ServerName( const char *pszName, int iSize, void *pbuf )
 {
-	SvenBadges_ServerName( pbuf, iSize );
 	BEGIN_READ( pbuf, iSize );
 
 	strlcpy( m_szServerName, READ_STRING(), sizeof( m_szServerName ));
@@ -2066,13 +2064,11 @@ int TeamFortressViewport::MsgFunc_ScoreInfo( const char *pszName, int iSize, voi
 	float health = READ_FLOAT();
 	float armor = READ_FLOAT();
 	short playerclass = READ_BYTE();
-	short showPrivilege = 0;
-	short serverOperator = 0;
 	short teamnumber;
 	if( iSize == 20 )
 	{
-		showPrivilege = READ_BYTE();
-		serverOperator = READ_BYTE();
+		READ_BYTE();
+		READ_BYTE();
 		teamnumber = playerclass >= 16 && playerclass <= 19 ? playerclass - 15 : 0;
 	}
 	else
@@ -2088,10 +2084,6 @@ int TeamFortressViewport::MsgFunc_ScoreInfo( const char *pszName, int iSize, voi
 		g_PlayerExtraInfo[cl].deaths = deaths;
 		g_PlayerExtraInfo[cl].armor = armor;
 		g_PlayerExtraInfo[cl].playerclass = playerclass;
-		if( iSize == 22 )
-			g_PlayerExtraInfo[cl].privilege = 0;
-		g_PlayerExtraInfo[cl].showPrivilege = showPrivilege >= 1;
-		g_PlayerExtraInfo[cl].serverOperator = serverOperator;
 		g_PlayerExtraInfo[cl].teamnumber = teamnumber;
 
 		UpdateOnPlayerInfo();

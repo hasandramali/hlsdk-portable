@@ -31,7 +31,6 @@
 
 #include "ammohistory.h"
 #include "weaponinfo.h"
-#include "sven_badges.h"
 
 extern cvar_t *cl_lw;
 extern int g_bSvenLocalWeapons;
@@ -1228,7 +1227,6 @@ static struct
 //
 int CHudAmmo::MsgFunc_ClServerInfo( const char *pszName, int iSize, void *pbuf )
 {
-	SvenBadges_ServerInfo( pbuf, iSize );
 	BEGIN_READ( pbuf, iSize );
 
 	s_svenServerInfo.b = READ_BYTE();
@@ -1248,7 +1246,6 @@ int CHudAmmo::MsgFunc_ClServerInfo( const char *pszName, int iSize, void *pbuf )
 
 int CHudAmmo::MsgFunc_ClExtrasInfo( const char *pszName, int iSize, void *pbuf )
 {
-	SvenBadges_Receive( pbuf, iSize );
 	return 1;
 }
 
