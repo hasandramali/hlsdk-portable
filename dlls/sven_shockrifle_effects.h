@@ -7,7 +7,7 @@ class EHANDLE;
 
 void SvenResetShockRifleEffects();
 unsigned SvenShockRifleEffectsGeneration();
-void SvenPrecacheShockRifleEffects();
+int SvenPrecacheShockRifleEffects();
 void SvenShockRifleLowChargeEffects( CBasePlayerWeapon *weapon );
 void SvenShockRifleAreaHit( CBasePlayerWeapon *weapon, const Vector &impactOrigin,
 	edict_t *ignoredEntity, float strength, int spriteIndex );

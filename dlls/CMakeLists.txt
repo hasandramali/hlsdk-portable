@@ -46,6 +46,7 @@ endif()
 
 set (SVDLL_SOURCES
 	sven_shockrifle.cpp
+	sven_shockrifle_attack.cpp
 	sven_weapon_grant.cpp
 	sven_mapconfig.cpp
 	sven_medkit.cpp

@@ -1073,16 +1073,18 @@ int CHudAmmo::MsgFunc_InvRemove( const char *name, int size, void *data )
 }
 
 //
-// HideHUD -- Sven HUD hide flags, svc 91. client.so reverse (0xA0026):
-// LE SHORT straight into the HUD hide field (+0x88); low-byte bits match
+// HideHUD -- Sven 5.26 uses LE SHORT (client.so 0xA0026); 5.25 uses BYTE.
+// The value goes into the HUD hide field (+0x88); low-byte bits match
 // the classic HIDEHUD_* layout (0x01 weapons, 0x02 flashlight), upper bits
 // are Sven extras (0x100 crosshair/weapon side). NOT two separate bytes.
 //
 int CHudAmmo::MsgFunc_HideHUD( const char *pszName, int iSize, void *pbuf )
 {
+	if( !pbuf || ( iSize != 1 && iSize != 2 ))
+		return 1;
 	BEGIN_READ( pbuf, iSize );
 
-	gHUD.m_iHideHUDDisplay = READ_SHORT();
+	gHUD.m_iHideHUDDisplay = iSize == 1 ? READ_BYTE() : READ_SHORT();
 
 	if( gEngfuncs.pfnGetCvarFloat( "cl_goldsrc_debug" ) >= 1.0f )
 		gEngfuncs.Con_Printf( "TEMP-DIAG HideHUD hide=0x%x\n", gHUD.m_iHideHUDDisplay );

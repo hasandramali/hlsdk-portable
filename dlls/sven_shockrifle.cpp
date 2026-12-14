@@ -4,6 +4,7 @@
 #include "weapons.h"
 #include "player.h"
 #include "gamerules.h"
+#include "event_flags.h"
 #include "sven_shockrifle.h"
 #include "sven_shockrifle_effects.h"
 #include <cmath>
@@ -56,6 +57,8 @@ int CSvenShockRifle::Restore( CRestore &restore )
 		!Valid( self, generation, this ) )
 		return 0;
 	m_fInReload = FALSE;
+	m_fPrimaryActive = FALSE;
+	m_fBeamActive = FALSE;
 	return m_iBeamState >= 0 && m_iBeamState <= 1 && std::isfinite( m_flDamageOverride ) &&
 		std::isfinite( m_flArmorRecharge ) && m_flArmorRecharge >= 0 && m_flArmorRecharge <= 20 &&
 		std::isfinite( m_flNextDecay ) && std::isfinite( m_flNextConsume ) &&
@@ -90,9 +93,10 @@ void CSvenShockRifle::Precache()
 		if( !Valid( self, generation, this ) )
 			return;
 	}
-	SvenPrecacheShockRifleEffects();
+	const int arcSprite = SvenPrecacheShockRifleEffects();
 	if( !Valid( self, generation, this ) )
 		return;
+	m_iArcSprite = arcSprite;
 	UTIL_PrecacheOther( "monster_shockroach" );
 	if( !Valid( self, generation, this ) )
 		return;
@@ -119,6 +123,8 @@ void CSvenShockRifle::Spawn()
 		m_hMuzzles[index] = NULL;
 	m_fPrimed = FALSE;
 	m_fDepleted = FALSE;
+	m_fPrimaryActive = FALSE;
+	m_fBeamActive = FALSE;
 	m_iBeamState = 0;
 	m_iClip = WEAPON_NOCLIP;
 	m_iDefaultAmmo = 100;
@@ -233,6 +239,116 @@ BOOL CSvenShockRifle::Deploy()
 			return FALSE;
 	}
 	return DefaultDeploy( "models/v_shock.mdl", "models/p_shock.mdl", 2, "bow" );
+}
+
+void CSvenShockRifle::PrimaryAttack()
+{
+	CBasePlayer *player = Owner();
+	if( !player || m_fDepleted || m_fPrimaryActive || m_fBeamActive || !player->IsAlive() ||
+		player->m_pActiveItem != this || !std::isfinite( gpGlobals->time ) || Charges() < 0 )
+		return;
+	EHANDLE self;
+	self = this;
+	const unsigned generation = SvenShockRifleEffectsGeneration();
+	m_fPrimaryActive = TRUE;
+	FirePrimary();
+	if( Valid( self, generation, this ) )
+		m_fPrimaryActive = FALSE;
+}
+
+void CSvenShockRifle::FirePrimary()
+{
+	CBasePlayer *player = Owner();
+	EHANDLE self;
+	self = this;
+	const unsigned generation = SvenShockRifleEffectsGeneration();
+	const auto owned = [&]() {
+		return Valid( self, generation, this ) && !m_fDepleted && Owner() == player &&
+			player && player->IsAlive() && player->m_pActiveItem == this;
+	};
+	if( m_iBeamState )
+		StopBeam();
+	if( !owned() )
+		return;
+	if( player->pev->waterlevel == 3 )
+	{
+		if( SpendCharges( 20 ) )
+			Deplete();
+		if( !owned() )
+			return;
+		SecondaryAttack();
+		if( owned() )
+			m_flNextPrimaryAttack = gpGlobals->time + 0.5f;
+		return;
+	}
+	if( Charges() <= 0 || !m_usFire )
+		return;
+	const Vector angles = player->pev->v_angle;
+	if( !std::isfinite( angles.x ) || !std::isfinite( angles.y ) || !std::isfinite( angles.z ) )
+		return;
+	UTIL_MakeVectors( angles );
+	if( !owned() )
+		return;
+	const Vector forward = gpGlobals->v_forward;
+	const Vector offset = forward * 16 - gpGlobals->v_up * 12 + gpGlobals->v_right * 8;
+	const Vector source = player->GetGunPosition() + offset;
+	if( !owned() || !std::isfinite( source.x ) || !std::isfinite( source.y ) || !std::isfinite( source.z ) ||
+		!std::isfinite( forward.x ) || !std::isfinite( forward.y ) || !std::isfinite( forward.z ) )
+		return;
+	player->m_iWeaponVolume = 200;
+	player->m_iWeaponFlash = 512;
+	PLAYBACK_EVENT_FULL( FEV_NOTHOST, player->edict(), m_usFire, 0, source, g_vecZero, 0, 0, 0, 0, 0, 0 );
+	if( !owned() )
+		return;
+	Vector projectileAngles = player->pev->v_angle + player->pev->punchangle;
+	projectileAngles.x = -projectileAngles.x;
+	if( !std::isfinite( projectileAngles.x ) || !std::isfinite( projectileAngles.y ) || !std::isfinite( projectileAngles.z ) )
+		return;
+	edict_t *created = CREATE_NAMED_ENTITY( MAKE_STRING( "shock_beam" ) );
+	if( generation != SvenShockRifleEffectsGeneration() )
+		return;
+	if( !FNullEnt( created ) && !created->free )
+	{
+		EHANDLE projectile;
+		projectile.Set( created );
+		void *const identity = GET_PRIVATE( created );
+		if( !owned() || !identity )
+		{
+			if( identity )
+				UTIL_Remove( CBaseEntity::Instance( created ) );
+			else
+				REMOVE_ENTITY( created );
+			return;
+		}
+		entvars_t *variables = &created->v;
+		variables->owner = player->edict();
+		variables->origin = source;
+		variables->angles = projectileAngles;
+		const int result = DispatchSpawn( created );
+		if( generation != SvenShockRifleEffectsGeneration() )
+			return;
+		if( UTIL_IsValidEntity( projectile.Get() ) && GET_PRIVATE( projectile.Get() ) == identity )
+		{
+			CBaseEntity *entity = CBaseEntity::Instance( projectile.Get() );
+			if( result < 0 )
+				UTIL_Remove( entity );
+			else
+				entity->pev->velocity = forward * 2000;
+		}
+	}
+	if( !owned() )
+		return;
+	player->SetAnimation( PLAYER_ATTACK1 );
+	if( !owned() )
+		return;
+	const float now = gpGlobals->time;
+	const float idle = UTIL_SharedRandomFloat( player->random_seed, 10, 15 );
+	if( !owned() || !std::isfinite( now ) || !std::isfinite( idle ) )
+		return;
+	m_flNextPrimaryAttack = now + 0.2f;
+	m_flTimeWeaponIdle = now + idle;
+	if( SpendCharges( 2 ) )
+		Deplete();
 }
 
 void CSvenShockRifle::ItemPostFrame()

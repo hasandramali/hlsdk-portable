@@ -12,6 +12,7 @@ public:
 	BOOL UseDecrement() { return FALSE; }
 	int AddToPlayer( CBasePlayer *player );
 	BOOL Deploy();
+	void PrimaryAttack();
 	void ItemPostFrame();
 	void WeaponIdle();
 	void Holster( int skiplocal = 0 );
@@ -29,11 +30,17 @@ private:
 	void StopBeam();
 	void PrimedOff();
 	void Deplete();
+	void FirePrimary();
+	void FireBeam( const Vector &source );
+	void TraceBeams( const Vector &source );
 	EHANDLE m_hOwner;
 	EHANDLE m_hMuzzles[4];
 	BOOL m_fPrimed;
 	BOOL m_fDepleted;
+	BOOL m_fPrimaryActive;
+	BOOL m_fBeamActive;
 	int m_iBeamState;
+	int m_iArcSprite;
 	float m_flDamageOverride;
 	float m_flArmorRecharge;
 	float m_flNextDecay;

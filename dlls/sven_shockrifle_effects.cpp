@@ -16,12 +16,13 @@ static const char *const shockSparkSounds[] =
 	"buttons/spark4.wav", "buttons/spark5.wav", "buttons/spark6.wav"
 };
 
-void SvenPrecacheShockRifleEffects()
+int SvenPrecacheShockRifleEffects()
 {
 	PRECACHE_MODEL( "sprites/blueflare1.spr" );
-	PRECACHE_MODEL( "sprites/lgtning.spr" );
+	const int sprite = PRECACHE_MODEL( "sprites/lgtning.spr" );
 	for( unsigned index = 0; index < ARRAYSIZE( shockSparkSounds ); ++index )
 		PRECACHE_SOUND( shockSparkSounds[index] );
+	return sprite;
 }
 
 class ShockAreaScope
