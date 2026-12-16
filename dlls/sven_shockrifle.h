@@ -1,6 +1,8 @@
 #ifndef SVEN_SHOCKRIFLE_H
 #define SVEN_SHOCKRIFLE_H
 
+class CSvenShockRoach;
+
 class CSvenShockRifle : public CBasePlayerWeapon
 {
 public:
@@ -13,6 +15,7 @@ public:
 	int AddToPlayer( CBasePlayer *player );
 	BOOL Deploy();
 	void PrimaryAttack();
+	void SecondaryAttack();
 	void ItemPostFrame();
 	void WeaponIdle();
 	void Holster( int skiplocal = 0 );
@@ -31,13 +34,21 @@ private:
 	void PrimedOff();
 	void Deplete();
 	void FirePrimary();
+	void RunSecondary();
+	void FireSecondary();
 	void FireBeam( const Vector &source );
 	void TraceBeams( const Vector &source );
+	CSvenShockRoach *CreateLivingDrop();
+	CSvenShockRoach *BuildLivingDrop();
+	enum { DROP_IDLE, DROP_CREATING, DROP_CANCELLED };
+	int m_iDropState;
 	EHANDLE m_hOwner;
 	EHANDLE m_hMuzzles[4];
 	BOOL m_fPrimed;
 	BOOL m_fDepleted;
 	BOOL m_fPrimaryActive;
+	BOOL m_fSecondaryActive;
+	BOOL m_fSecondaryCancelled;
 	BOOL m_fBeamActive;
 	int m_iBeamState;
 	int m_iArcSprite;

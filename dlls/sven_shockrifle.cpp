@@ -58,7 +58,10 @@ int CSvenShockRifle::Restore( CRestore &restore )
 		return 0;
 	m_fInReload = FALSE;
 	m_fPrimaryActive = FALSE;
+	m_fSecondaryActive = FALSE;
+	m_fSecondaryCancelled = FALSE;
 	m_fBeamActive = FALSE;
+	m_iDropState = DROP_IDLE;
 	return m_iBeamState >= 0 && m_iBeamState <= 1 && std::isfinite( m_flDamageOverride ) &&
 		std::isfinite( m_flArmorRecharge ) && m_flArmorRecharge >= 0 && m_flArmorRecharge <= 20 &&
 		std::isfinite( m_flNextDecay ) && std::isfinite( m_flNextConsume ) &&
@@ -124,7 +127,10 @@ void CSvenShockRifle::Spawn()
 	m_fPrimed = FALSE;
 	m_fDepleted = FALSE;
 	m_fPrimaryActive = FALSE;
+	m_fSecondaryActive = FALSE;
+	m_fSecondaryCancelled = FALSE;
 	m_fBeamActive = FALSE;
+	m_iDropState = DROP_IDLE;
 	m_iBeamState = 0;
 	m_iClip = WEAPON_NOCLIP;
 	m_iDefaultAmmo = 100;
@@ -244,7 +250,7 @@ BOOL CSvenShockRifle::Deploy()
 void CSvenShockRifle::PrimaryAttack()
 {
 	CBasePlayer *player = Owner();
-	if( !player || m_fDepleted || m_fPrimaryActive || m_fBeamActive || !player->IsAlive() ||
+	if( !player || m_fDepleted || m_iDropState != DROP_IDLE || m_fPrimaryActive || m_fSecondaryActive || m_fBeamActive || !player->IsAlive() ||
 		player->m_pActiveItem != this || !std::isfinite( gpGlobals->time ) || Charges() < 0 )
 		return;
 	EHANDLE self;
@@ -276,7 +282,7 @@ void CSvenShockRifle::FirePrimary()
 			Deplete();
 		if( !owned() )
 			return;
-		SecondaryAttack();
+		RunSecondary();
 		if( owned() )
 			m_flNextPrimaryAttack = gpGlobals->time + 0.5f;
 		return;
@@ -528,6 +534,10 @@ void CSvenShockRifle::PrimedOff()
 
 void CSvenShockRifle::Holster( int skiplocal )
 {
+	if( m_iDropState == DROP_CREATING )
+		m_iDropState = DROP_CANCELLED;
+	if( m_fSecondaryActive )
+		m_fSecondaryCancelled = TRUE;
 	EHANDLE self;
 	self = this;
 	const unsigned generation = SvenShockRifleEffectsGeneration();
@@ -545,6 +555,10 @@ void CSvenShockRifle::Holster( int skiplocal )
 
 void CSvenShockRifle::UpdateOnRemove()
 {
+	if( m_iDropState == DROP_CREATING )
+		m_iDropState = DROP_CANCELLED;
+	if( m_fSecondaryActive )
+		m_fSecondaryCancelled = TRUE;
 	EHANDLE self;
 	self = this;
 	const unsigned generation = SvenShockRifleEffectsGeneration();

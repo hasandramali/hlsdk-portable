@@ -4943,6 +4943,7 @@ void CBasePlayer::DropPlayerItem( char *pszItemName )
 		DropScope( CBasePlayer *owner ) : player( owner ), packed( FALSE )
 		{
 			playerHandle = owner;
+			boxHandle = NULL;
 			owner->m_fWeaponDropInProgress = TRUE;
 		}
 		~DropScope()
@@ -4996,6 +4997,9 @@ void CBasePlayer::DropPlayerItem( char *pszItemName )
 			(CBaseEntity *)weaponHandle == weapon && weapon->m_pPlayer == this && weapon->m_iId == identifier &&
 			FindPlayerItemLink( this, weapon, weaponSlot );
 	};
+	const CBasePlayerItem::StandaloneDropResult standalone = weapon->DropStandalone();
+	if( standalone != CBasePlayerItem::DROP_NOT_HANDLED || !weaponValid() )
+		return;
 	const BOOL extra = weapon->HasExtraDrop();
 	if( !weaponValid() )
 		return;

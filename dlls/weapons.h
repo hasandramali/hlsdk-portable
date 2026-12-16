@@ -259,6 +259,8 @@ public:
 
 	virtual void Drop( void );
 #if !CLIENT_DLL
+	enum StandaloneDropResult { DROP_NOT_HANDLED, DROP_FAILED, DROP_SUCCEEDED };
+	virtual StandaloneDropResult DropStandalone() { return DROP_NOT_HANDLED; }
 	virtual BOOL HasExtraDrop() const { return FALSE; }
 	virtual BOOL PackDrop( CWeaponBox *box );
 	virtual float GetMovementSpeedReduction() const { return 0; }

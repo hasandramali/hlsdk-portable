@@ -13,10 +13,89 @@ static BOOL ShockBeamFinite( const Vector &value )
 	return std::isfinite( value.x ) && std::isfinite( value.y ) && std::isfinite( value.z );
 }
 
+void CSvenShockRifle::SecondaryAttack()
+{
+	if( !m_fPrimaryActive )
+		RunSecondary();
+}
+
+void CSvenShockRifle::RunSecondary()
+{
+	CBasePlayer *player = Owner();
+	if( !player || m_fDepleted || m_iDropState != DROP_IDLE || m_fSecondaryActive || m_fBeamActive || !player->IsAlive() ||
+		player->m_pActiveItem != this || !std::isfinite( gpGlobals->time ) ||
+		!std::isfinite( pev->dmgtime ) || !std::isfinite( m_flNextConsume ) || Charges() < 0 ||
+		m_iBeamState < 0 || m_iBeamState > 1 || !m_usBeam )
+		return;
+	EHANDLE self;
+	self = this;
+	const unsigned generation = SvenShockRifleEffectsGeneration();
+	m_fSecondaryActive = TRUE;
+	m_fSecondaryCancelled = FALSE;
+	FireSecondary();
+	if( Valid( self, generation, this ) )
+		m_fSecondaryActive = FALSE;
+}
+
+void CSvenShockRifle::FireSecondary()
+{
+	CBasePlayer *player = Owner();
+	EHANDLE self;
+	self = this;
+	const unsigned generation = SvenShockRifleEffectsGeneration();
+	const auto owned = [&]() {
+		return Valid( self, generation, this ) && !m_fDepleted && !m_fSecondaryCancelled && Owner() == player &&
+			player && player->IsAlive() && player->m_pActiveItem == this && std::isfinite( gpGlobals->time );
+	};
+	const Vector source = player->GetGunPosition();
+	if( !owned() || !ShockBeamFinite( source ) )
+		return;
+	const Vector angles = player->pev->v_angle + player->pev->punchangle;
+	if( !ShockBeamFinite( angles ) )
+		return;
+	UTIL_MakeVectors( angles );
+	if( !owned() )
+		return;
+	if( ( player->pev->flags & FL_INWATER ) && SpendCharges( 5 ) )
+		Deplete();
+	if( !owned() )
+		return;
+	if( m_iBeamState == 1 )
+	{
+		FireBeam( source );
+		if( !owned() || m_iBeamState != 1 )
+			return;
+		player->m_iWeaponVolume = 450;
+		if( Charges() <= 0 )
+			StopBeam();
+		return;
+	}
+	if( m_iBeamState != 0 )
+		return;
+	if( Charges() <= 0 )
+	{
+		PlayEmptySound();
+		return;
+	}
+	m_flNextConsume = gpGlobals->time;
+	player->m_iWeaponVolume = 450;
+	EMIT_SOUND_DYN( player->edict(), CHAN_WEAPON, "debris/beamstart15.wav", 1, ATTN_NORM, 0, 100 );
+	if( !owned() || m_iBeamState != 0 )
+		return;
+	EMIT_SOUND_DYN( player->edict(), CHAN_STATIC, "weapons/lhit.wav", 1, ATTN_NORM, 0, 100 );
+	if( !owned() || m_iBeamState != 0 )
+		return;
+	pev->dmgtime = static_cast<float>( static_cast<double>( gpGlobals->time ) + 0.2 );
+	m_iBeamState = 1;
+	SvenEnsureShockRifleMuzzleSprites( this, m_hMuzzles );
+}
+
 void CSvenShockRifle::FireBeam( const Vector &source )
 {
 	CBasePlayer *player = Owner();
-	if( !player || m_fDepleted || m_fPrimaryActive || m_fBeamActive || m_iBeamState != 1 || !player->IsAlive() ||
+	if( !player || m_fDepleted || ( m_fPrimaryActive && !m_fSecondaryActive ) ||
+		( m_fSecondaryActive && m_fSecondaryCancelled ) || m_fBeamActive ||
+		m_iBeamState != 1 || !player->IsAlive() ||
 		player->m_pActiveItem != this || !std::isfinite( gpGlobals->time ) ||
 		!std::isfinite( pev->dmgtime ) || !std::isfinite( m_flNextConsume ) || Charges() < 0 ||
 		!m_usBeam || !ShockBeamFinite( source ) )
@@ -37,8 +116,9 @@ void CSvenShockRifle::TraceBeams( const Vector &source )
 	self = this;
 	const unsigned generation = SvenShockRifleEffectsGeneration();
 	const auto owned = [&]() {
-		return Valid( self, generation, this ) && !m_fDepleted && m_iBeamState == 1 && Owner() == player &&
-			player && player->IsAlive() && player->m_pActiveItem == this;
+		return Valid( self, generation, this ) && !m_fDepleted &&
+			!( m_fSecondaryActive && m_fSecondaryCancelled ) && m_iBeamState == 1 && Owner() == player &&
+			player && player->IsAlive() && player->m_pActiveItem == this && std::isfinite( gpGlobals->time );
 	};
 	const Vector forward = gpGlobals->v_forward, right = gpGlobals->v_right, up = gpGlobals->v_up;
 	if( !ShockBeamFinite( forward ) || !ShockBeamFinite( right ) || !ShockBeamFinite( up ) )
