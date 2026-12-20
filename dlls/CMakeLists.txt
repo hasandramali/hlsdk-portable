@@ -64,6 +64,7 @@ set (SVDLL_SOURCES
 	sven_revive.cpp
 	sven_monster_revive.cpp
 	sven_death_inventory.cpp
+	sven_weapon_timers.cpp
 	agrunt.cpp
 	airtank.cpp
 	aflock.cpp

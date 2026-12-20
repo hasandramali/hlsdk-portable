@@ -546,8 +546,9 @@ void CSvenShockRifle::Holster( int skiplocal )
 	if( !Valid( self, generation, this ) )
 		return;
 	CBasePlayer *player = Owner();
-	if( player && std::isfinite( gpGlobals->time ) )
-		player->m_flNextAttack = gpGlobals->time + 0.5f;
+	const float attackBase = UTIL_WeaponTimeBase();
+	if( player && std::isfinite( attackBase ) )
+		player->m_flNextAttack = attackBase + 0.5f;
 	PrimedOff();
 	if( Valid( self, generation, this ) && Owner() == player && player )
 		player->pev->viewmodel = 0;
@@ -555,7 +556,7 @@ void CSvenShockRifle::Holster( int skiplocal )
 
 void CSvenShockRifle::UpdateOnRemove()
 {
-	if( m_iDropState == DROP_CREATING )
+	if( m_iDropState == DROP_CREATING || m_iDropState == DROP_COMMITTING )
 		m_iDropState = DROP_CANCELLED;
 	if( m_fSecondaryActive )
 		m_fSecondaryCancelled = TRUE;

@@ -288,6 +288,7 @@ public:
 	BOOL RemovePlayerItem( CBasePlayerItem *pItem, bool bCallHoster );
 	void DropPlayerItem ( char *pszItemName );
 	BOOL m_fWeaponDropInProgress = FALSE;
+	BOOL m_fWeaponTimerUpdateInProgress = FALSE;
 	void UpdateWeaponMovement();
 	float m_flWeaponBaseSpeed = 0;
 	float m_flWeaponAppliedSpeed = 0;

@@ -2893,47 +2893,11 @@ pt_end:
 	m_afButtonLast = pev->button;
 
 #if CLIENT_WEAPONS
-	// Decay timers on weapons
-	// go through all of the weapons and make a list of the ones to pack
-	for( int i = 0; i < MAX_ITEM_TYPES; i++ )
-	{
-		if( m_rgpPlayerItems[i] )
-		{
-			CBasePlayerItem *pPlayerItem = m_rgpPlayerItems[i];
-
-			while( pPlayerItem )
-			{
-				CBasePlayerWeapon *gun;
-
-				gun = (CBasePlayerWeapon *)pPlayerItem->GetWeaponPtr();
-
-				if( gun && gun->UseDecrement() )
-				{
-					gun->m_flNextPrimaryAttack = Q_max( gun->m_flNextPrimaryAttack - gpGlobals->frametime, -1.0f );
-					gun->m_flNextSecondaryAttack = Q_max( gun->m_flNextSecondaryAttack - gpGlobals->frametime, -0.001f );
-					gun->m_flNextTertiaryAttack = Q_max( gun->m_flNextTertiaryAttack - gpGlobals->frametime, -0.001f );
-
-					if( gun->m_flTimeWeaponIdle != 1000.0f )
-					{
-						gun->m_flTimeWeaponIdle = Q_max( gun->m_flTimeWeaponIdle - gpGlobals->frametime, -0.001f );
-					}
-
-					if( gun->pev->fuser1 != 1000.0f )
-					{
-						gun->pev->fuser1 = Q_max( gun->pev->fuser1 - gpGlobals->frametime, -0.001f );
-					}
-
-					// Only decrement if not flagged as NO_DECREMENT
-					/*if( gun->m_flPumpTime != 1000.0f )
-					{
-						gun->m_flPumpTime = Q_max( gun->m_flPumpTime - gpGlobals->frametime, -0.001f );
-					}*/
-				}
-
-				pPlayerItem = pPlayerItem->m_pNext;
-			}
-		}
-	}
+	EHANDLE weaponTimerOwner;
+	weaponTimerOwner = this;
+	SvenAdvanceWeaponTimers( this, gpGlobals->frametime );
+	if( !UTIL_IsValidEntity( weaponTimerOwner.Get() ) || CBaseEntity::Instance( weaponTimerOwner.Get() ) != this )
+		return;
 
 	m_flNextAttack -= gpGlobals->frametime;
 	if( m_flNextAttack < -0.001f )
@@ -4931,6 +4895,16 @@ int CBasePlayer::GetCustomDecalFrames( void )
 // DropPlayerItem - drop the named item, or if no name,
 // the active item. 
 //=========================================================
+static BOOL SvenCanDropNamedWeapon( const char *name )
+{
+	if( !name || !name[0] || !stricmp( name, "weapon_shockrifle" ) )
+		return TRUE;
+	const float policy = CVAR_GET_FLOAT( "mp_dropweapons" );
+	if( !std::isfinite( policy ) || policy <= -1.0f || policy >= 2147483648.0f )
+		return FALSE;
+	return policy >= 1.0f || !stricmp( name, "weapon_minigun" );
+}
+
 void CBasePlayer::DropPlayerItem( char *pszItemName )
 {
 	if( m_fWeaponDropInProgress )
@@ -4963,6 +4937,8 @@ void CBasePlayer::DropPlayerItem( char *pszItemName )
 		return;
 	if( pszItemName && !pszItemName[0] )
 		pszItemName = NULL;
+	if( !SvenCanDropNamedWeapon( pszItemName ) || !playerValid() )
+		return;
 	CBasePlayerItem *weapon = NULL;
 	int weaponSlot = -1;
 	int remaining = gpGlobals->maxEntities;

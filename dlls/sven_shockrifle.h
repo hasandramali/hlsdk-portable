@@ -20,6 +20,7 @@ public:
 	void WeaponIdle();
 	void Holster( int skiplocal = 0 );
 	void UpdateOnRemove();
+	StandaloneDropResult DropStandalone();
 	int Save( CSave &save );
 	int Restore( CRestore &restore );
 	static TYPEDESCRIPTION m_SaveData[];
@@ -40,7 +41,7 @@ private:
 	void TraceBeams( const Vector &source );
 	CSvenShockRoach *CreateLivingDrop();
 	CSvenShockRoach *BuildLivingDrop();
-	enum { DROP_IDLE, DROP_CREATING, DROP_CANCELLED };
+	enum { DROP_IDLE, DROP_CREATING, DROP_CANCELLED, DROP_COMMITTING, DROP_FINISHED };
 	int m_iDropState;
 	EHANDLE m_hOwner;
 	EHANDLE m_hMuzzles[4];

@@ -329,6 +329,9 @@ public:
 	virtual int GetWeaponHUDFlags( void ) const { return 0; }
 	virtual int GetWeaponZoomState( void ) const { return 0; }
 	virtual void GetWeaponPredictionData( weapon_data_s *data ) const;
+#if !CLIENT_DLL
+	virtual void DecrementPredictionTimers( float elapsed );
+#endif
 
 	int m_iPlayEmptySound;
 	int m_fFireOnEmpty;		// True when the gun is empty and the player is still holding down the
@@ -390,6 +393,10 @@ public:
 	float	m_flPrevPrimaryAttack;
 	float	m_flLastFireTime;
 };
+
+#if !CLIENT_DLL
+void SvenAdvanceWeaponTimers( CBasePlayer *owner, float elapsed );
+#endif
 
 inline void CBasePlayerWeapon::GetWeaponPredictionData( weapon_data_s *data ) const
 {

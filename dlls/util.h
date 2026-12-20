@@ -38,7 +38,7 @@ BOOL UTIL_ParseInteger( const char *text, int *result );
 #define STRING(offset)		(const char *)(gpGlobals->pStringBase + (int)offset)
 
 #if !XASH_64BIT || CLIENT_DLL
-#define MAKE_STRING(str)	((int)(long int)str - (int)(long int)STRING(0))
+#define MAKE_STRING(str)	((int)(long int)(str) - (int)(long int)STRING(0))
 #else
 static inline int MAKE_STRING(const char *szValue)
 {
