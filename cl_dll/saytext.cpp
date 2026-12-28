@@ -47,6 +47,33 @@ static float flScrollTime = 0;  // the time at which the lines next scroll up
 static int Y_START = 0;
 static int line_height = 0;
 
+static int SayTextCharBytes( const char *text )
+{
+	const unsigned char *bytes = (const unsigned char *)text;
+	int length = bytes[0] >= 0xc2 && bytes[0] <= 0xdf ? 2 :
+		bytes[0] >= 0xe0 && bytes[0] <= 0xef ? 3 : bytes[0] >= 0xf0 && bytes[0] <= 0xf4 ? 4 : 1;
+	for( int index = 1; index < length; ++index )
+		if( bytes[index] < 0x80 || bytes[index] > 0xbf ) return 1;
+	if(( bytes[0] == 0xe0 && bytes[1] < 0xa0 ) || ( bytes[0] == 0xed && bytes[1] > 0x9f ) ||
+		( bytes[0] == 0xf0 && bytes[1] < 0x90 ) || ( bytes[0] == 0xf4 && bytes[1] > 0x8f )) return 1;
+	return length;
+}
+
+static void SayTextCopy( char *destination, const char *source, size_t capacity )
+{
+	if( !capacity ) return;
+	size_t copied = 0;
+	while( *source )
+	{
+		int bytes = SayTextCharBytes( source );
+		if( copied + bytes >= capacity ) break;
+		memcpy( destination + copied, source, bytes );
+		copied += bytes;
+		source += bytes;
+	}
+	destination[copied] = 0;
+}
+
 DECLARE_MESSAGE( m_SayText, SayText )
 
 int CHudSayText::Init( void )
@@ -139,12 +166,13 @@ int CHudSayText::Draw( float flTime )
 				static char buf[MAX_PLAYER_NAME_LENGTH + 32];
 
 				// draw the first x characters in the player color
-				strlcpy( buf, g_szLineBuffer[i], Q_min(g_iNameLengths[i] + 1, MAX_PLAYER_NAME_LENGTH + 32 ) );
+				int nameLength = Q_min( g_iNameLengths[i], (int)strlen( g_szLineBuffer[i] ));
+				SayTextCopy( buf, g_szLineBuffer[i], Q_min( nameLength + 1, (int)sizeof( buf )) );
 				DrawSetTextColor( g_pflNameColors[i][0], g_pflNameColors[i][1], g_pflNameColors[i][2] );
 				int x = gHUD.DrawConsoleString( LINE_START, y, buf );
 
 				// color is reset after each string draw
-				gHUD.DrawConsoleString( x, y, g_szLineBuffer[i] + g_iNameLengths[i] );
+				gHUD.DrawConsoleString( x, y, g_szLineBuffer[i] + strlen( buf ) );
 			}
 			else
 			{
@@ -215,7 +243,12 @@ void CHudSayText::SayTextPrint( const char *pszBuf, int iBufSize, int clientInde
 		}
 	}
 
-	strlcpy( g_szLineBuffer[i], pszBuf, Q_max( iBufSize, MAX_CHARS_PER_LINE ) );
+	SayTextCopy( g_szLineBuffer[i], pszBuf, sizeof( g_szLineBuffer[i] ));
+	if( g_iNameLengths[i] > (int)strlen( g_szLineBuffer[i] ))
+	{
+		g_iNameLengths[i] = 0;
+		g_pflNameColors[i] = NULL;
+	}
 
 	// make sure the text fits in one line
 	EnsureTextFitsInOneLineAndWrapIfHaveTo( i );
@@ -248,7 +281,7 @@ void CHudSayText::EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 		int length = LINE_START;
 		int tmp_len = 0;
 		char *last_break = NULL;
-		for( char *x = g_szLineBuffer[line]; *x != 0; x++ )
+		for( char *x = g_szLineBuffer[line]; *x != 0; )
 		{
 			// check for a color change, if so skip past it
 			if( x[0] == '/' && x[1] == '(' )
@@ -265,21 +298,30 @@ void CHudSayText::EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 					break;
 			}
 
-			char buf[2];
-			buf[1] = 0;
+			char buf[MAX_CHARS_PER_LINE];
+			int charBytes = SayTextCharBytes( x );
+			size_t prefixLength = x - g_szLineBuffer[line] + charBytes;
 
 			if( *x == ' ' && x != g_szLineBuffer[line] )  // store each line break,  except for the very first character
 				last_break = x;
 
-			buf[0] = *x;  // get the length of the current character
+			memcpy( buf, g_szLineBuffer[line], prefixLength );
+			buf[prefixLength] = 0;
 			gEngfuncs.pfnDrawConsoleStringLen( buf, &tmp_len, &line_height );
-			length += tmp_len;
+			length = LINE_START + tmp_len;
 
 			if( length > MAX_LINE_WIDTH )
 			{
 				// needs to be broken up
 				if( !last_break )
-					last_break = x - 1;
+					last_break = x == g_szLineBuffer[line] ? x + charBytes : x;
+				char *firstGlyph = g_szLineBuffer[line];
+				while( *firstGlyph == ' ' ) ++firstGlyph;
+				if( !*firstGlyph ) break;
+				if( last_break <= firstGlyph ) last_break = firstGlyph + SayTextCharBytes( firstGlyph );
+				if( !*last_break ) break;
+				char remainder[MAX_CHARS_PER_LINE];
+				SayTextCopy( remainder, last_break, sizeof( remainder ));
 
 				// x = last_break;
 
@@ -297,34 +339,23 @@ void CHudSayText::EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 						// need to make more room to display text, scroll stuff up then fix the pointers
 						int linesmoved = ScrollTextUp();
 						line -= linesmoved;
-						last_break = last_break - ( sizeof(g_szLineBuffer[0]) * linesmoved );
+						if( line >= 0 ) last_break -= sizeof( g_szLineBuffer[0] ) * linesmoved;
 					}
 				}
 				while( j == MAX_LINES );
 
-				// copy remaining string into next buffer,  making sure it starts with a space character
-				if( (char)*last_break == (char)' ' )
-				{
-					int linelen = strlen( g_szLineBuffer[j] );
-					int remaininglen = strlen( last_break );
+				size_t destinationLength = strlen( g_szLineBuffer[j] );
+				if( *remainder != ' ' && destinationLength + 1 < sizeof( g_szLineBuffer[j] ))
+					g_szLineBuffer[j][destinationLength++] = ' ';
+				SayTextCopy( g_szLineBuffer[j] + destinationLength, remainder,
+					sizeof( g_szLineBuffer[j] ) - destinationLength );
 
-					if( ( linelen - remaininglen ) <= MAX_CHARS_PER_LINE )
-						strcat( g_szLineBuffer[j], last_break );
-				}
-				else
-				{
-					if ( ( strlen( g_szLineBuffer[j] ) - strlen( last_break ) - 2 ) < MAX_CHARS_PER_LINE )
-					{
-						strcat( g_szLineBuffer[j], " " );
-						strcat( g_szLineBuffer[j], last_break );
-					}
-				}
-
-				*last_break = 0; // cut off the last string
+				if( line >= 0 ) *last_break = 0;
 
 				EnsureTextFitsInOneLineAndWrapIfHaveTo( j );
 				break;
 			}
+			x += charBytes;
 		}
 	}
 }

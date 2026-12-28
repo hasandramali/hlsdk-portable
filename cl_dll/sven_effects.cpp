@@ -142,11 +142,11 @@ static bool ViolenceEnabled( const char *name )
 	return !cv || cv->value != 0;
 }
 
-static int EffectModel( const char *name )
+static int EffectModel( const char *name, modtype_t type = mod_sprite )
 {
 	int index = 0;
-	gEngfuncs.CL_LoadModel( (char *)name, &index );
-	return index;
+	model_t *model = gEngfuncs.CL_LoadModel( (char *)name, &index );
+	return model && model->type == type && index > 0 ? index : 0;
 }
 
 static void ReadPosition( float *origin )
@@ -740,12 +740,13 @@ static int Gib( const char *, int size, void *buffer )
 	bool alien = kind == 2;
 	if( !ViolenceEnabled( alien ? "violence_agibs" : "violence_hgibs" ) ) return 1;
 	const char *model = alien ? "models/agibs.mdl" : kind == 4 ? "models/stickygibpink.mdl" : "models/hgibs.mdl";
-	int index = EffectModel( model );
+	int index = EffectModel( model, mod_studio );
 	if( !index ) return 1;
 	cvar_t *countCvar = gEngfuncs.pfnGetCvarPointer( "cl_gibcount" );
-	int count = countCvar ? (int)countCvar->value : 10;
+	float requestedCount = countCvar ? countCvar->value : 10;
+	if( !std::isfinite( requestedCount ) || requestedCount <= 0 ) return 1;
+	int count = requestedCount >= 32 ? 32 : (int)requestedCount;
 	if( count <= 0 ) return 1;
-	if( count > 32 ) count = 32;
 	if( kind == 4 ) count *= 3;
 	else if( !alien ) ++count; // head plus body pieces
 	float speed = Length( velocity );
