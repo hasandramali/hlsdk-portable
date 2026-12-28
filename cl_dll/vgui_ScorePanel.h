@@ -16,6 +16,7 @@
 #include<VGUI_TextImage.h>
 #include "../game_shared/vgui_listbox.h"
 #include "cl_util.h"
+#include "sven_text.h"
 
 #include <ctype.h>
 
@@ -38,13 +39,53 @@
 
 using namespace vgui;
 
+class CScoreTextImage : public TextImage
+{
+public:
+	CScoreTextImage() : TextImage( "" ) { m_text[0] = 0; }
+	void setText( int length, const char *text ) override
+	{
+		strlcpy( m_text, text ? text : "", sizeof( m_text ));
+		TextImage::setText( Q_max( length, (int)strlen( m_text ) + 1 ), m_text );
+	}
+	void setText( const char *text ) override
+	{
+		setText( 0, text );
+	}
+	void getTextSize( int &wide, int &tall ) override
+	{
+		Font *font = getFont();
+		if( font && !strchr( m_text, '\n' ) && SvenNativeText( m_text, 0, 0, font->getTall(), NULL, NULL,
+			SVEN_TEXT_MEASURE, &wide, &tall )) return;
+		TextImage::getTextSize( wide, tall );
+	}
+protected:
+	void paint( Panel *panel ) override
+	{
+		Font *font = getFont();
+		int xpos, ypos, clip[4];
+		getPos( xpos, ypos );
+		panel->localToScreen( xpos, ypos );
+		panel->getClipRect( clip[0], clip[1], clip[2], clip[3] );
+		Color color;
+		getColor( color );
+		unsigned char rgba[4] = { (unsigned char)color[0], (unsigned char)color[1],
+			(unsigned char)color[2], (unsigned char)( 255 - color[3] ) };
+		if( font && SvenNativeText( m_text, xpos, ypos, font->getTall(), rgba, clip,
+			SVEN_TEXT_VGUI, NULL, NULL )) return;
+		TextImage::paint( panel );
+	}
+private:
+	char m_text[512];
+};
+
 class CTextImage2 : public Image
 {
 public:
 	CTextImage2()
 	{
-		_image[0] = new TextImage("");
-		_image[1] = new TextImage("");
+		_image[0] = new CScoreTextImage();
+		_image[1] = new CScoreTextImage();
 	}
 
 	~CTextImage2()
@@ -138,14 +179,8 @@ public:
 		_dualImage->GetImage(0)->setText(text);
 
 		// calculate the text size
-		Font *font = _dualImage->GetImage(0)->getFont();
-		_gap = 0;
-		for (const char *ch = text; *ch != 0; ch++)
-		{
-			int a, b, c;
-			font->getCharABCwide(*ch, a, b, c);
-			_gap += (a + b + c);
-		}
+		int tall;
+		_dualImage->GetImage(0)->getTextSize( _gap, tall );
 
 		_gap += XRES(5);
 	}
@@ -160,7 +195,7 @@ public:
 
 		// strip any non-alnum characters from the end
 		char buf[512];
-		strcpy(buf, text);
+		strlcpy(buf, text ? text : "", sizeof( buf ));
 
 		int len = strlen(buf);
 		while (len && fnIsSpace(buf[--len]))

@@ -19,6 +19,7 @@
 
 #include "hud.h"
 #include "cl_util.h"
+#include "sven_text.h"
 //#include "triangleapi.h"
 
 #if USE_VGUI
@@ -334,6 +335,11 @@ int CHud::DrawConsoleString( int xpos, int ypos, char *szString )
 int CHud::DrawString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g, int b )
 {
 	DRAW_DEBUG_CROSS(xpos, ypos);
+	unsigned char color[4] = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
+	int clip[4] = { xpos, ypos, iMaxX, ypos + m_scrinfo.iCharHeight };
+	int advance;
+	if( SvenNativeText( szIt, xpos, ypos, m_scrinfo.iCharHeight, color, clip,
+		SVEN_TEXT_HUD, &advance, NULL )) return xpos + advance;
 
 	if( hud_textmode->value == 2 )
 	{
@@ -370,6 +376,11 @@ int CHud::DrawString( int xpos, int ypos, int iMaxX, const char *szIt, int r, in
 
 int DrawUtfString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g, int b )
 {
+	unsigned char color[4] = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
+	int clip[4] = { xpos, ypos, iMaxX, ypos + gHUD.m_scrinfo.iCharHeight };
+	int advance;
+	if( SvenNativeText( szIt, xpos, ypos, gHUD.m_scrinfo.iCharHeight, color, clip,
+		SVEN_TEXT_HUD, &advance, NULL )) return xpos + advance;
 	if (IsXashFWGS())
 	{
 		// xash3d: reset unicode state
@@ -404,6 +415,9 @@ int DrawUtfString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g
 
 int CHud::DrawHudStringLen( const char *szIt )
 {
+	int width;
+	if( SvenNativeText( szIt, 0, 0, m_scrinfo.iCharHeight, NULL, NULL,
+		SVEN_TEXT_MEASURE, &width, NULL )) return width;
 	int l = 0;
 	for( ; *szIt != 0 && *szIt != '\n'; szIt++ )
 	{
@@ -427,8 +441,7 @@ int CHud::DrawStringReverse( int xpos, int ypos, int iMinX, const char *szString
 	DRAW_DEBUG_CROSS(xpos, ypos);
 
 	// find the end of the string
-	for( const char *szIt = szString; *szIt != 0; szIt++ )
-		xpos -= gHUD.m_scrinfo.charWidths[(unsigned char)*szIt];
+	xpos -= DrawHudStringLen( szString );
 	if( xpos < iMinX )
 		xpos = iMinX;
 	DrawString( xpos, ypos, gHUD.m_scrinfo.iWidth, szString, r, g, b );
