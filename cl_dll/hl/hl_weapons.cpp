@@ -72,6 +72,8 @@ void HUD_ClientWeaponsVidInit( void )
 	s_bEventsBound = 0;
 }
 
+void HUD_ResetWeaponResources( void );
+
 extern "C" void DLLEXPORT HUD_ResetWeaponPrediction( void )
 {
 	s_bEventsBound = 0;
@@ -79,6 +81,7 @@ extern "C" void DLLEXPORT HUD_ResetWeaponPrediction( void )
 	g_bSvenLocalWeapons = 0;
 	player.m_pActiveItem = NULL;
 	HUD_ResetWeaponAnimation();
+	HUD_ResetWeaponResources();
 }
 
 float g_flApplyVel = 0.0;

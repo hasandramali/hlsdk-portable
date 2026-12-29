@@ -261,6 +261,17 @@ static char s_szWeaponSpr[MAX_HUD_WEAPONS][264];
 static bool s_bWeaponSpritesLoaded[MAX_HUD_WEAPONS];
 static float s_flWeaponSpriteRetry[MAX_HUD_WEAPONS];
 
+void HUD_ResetWeaponResources( void )
+{
+	memset( s_szCustSprDir, 0, sizeof( s_szCustSprDir ));
+	memset( s_szWeaponSpr, 0, sizeof( s_szWeaponSpr ));
+	memset( s_bWeaponSpritesLoaded, 0, sizeof( s_bWeaponSpritesLoaded ));
+	memset( s_flWeaponSpriteRetry, 0, sizeof( s_flWeaponSpriteRetry ));
+	gHUD.m_Ammo.Reset();
+	gWR.Init();
+	gpActiveSel = gpLastSel = NULL;
+}
+
 void WeaponsResource::LoadAllWeaponSprites( void )
 {
 	for( int i = 0; i < MAX_HUD_WEAPONS; i++ )
@@ -448,6 +459,16 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 				loaded = false;
 		}
 		s_bWeaponSpritesLoaded[pWeapon->iId] = loaded;
+	}
+	if( !pWeapon->hActive && pWeapon->hInactive )
+	{
+		pWeapon->hActive = pWeapon->hInactive;
+		pWeapon->rcActive = pWeapon->rcInactive;
+	}
+	if( !pWeapon->hInactive && pWeapon->hActive )
+	{
+		pWeapon->hInactive = pWeapon->hActive;
+		pWeapon->rcInactive = pWeapon->rcActive;
 	}
 }
 
@@ -1883,6 +1904,22 @@ void DrawAmmoBar( WEAPON *p, int x, int y, int width, int height )
 //
 // Draw Weapon Menu
 //
+static void WeaponMenuDimensions( const WEAPON *weapon, int *width, int *height )
+{
+	*width = Q_max( giBucketWidth, 1 );
+	*height = Q_max( giBucketHeight, 1 );
+	if( !weapon ) return;
+	*width = Q_max( *width, Q_max( weapon->rcActive.right - weapon->rcActive.left,
+		weapon->rcInactive.right - weapon->rcInactive.left ));
+	*height = Q_max( *height, Q_max( weapon->rcActive.bottom - weapon->rcActive.top,
+		weapon->rcInactive.bottom - weapon->rcInactive.top ));
+	if( !weapon->hActive && !weapon->hInactive )
+	{
+		*width = Q_max( *width, gHUD.DrawHudStringLen( weapon->szName ));
+		*height = Q_max( *height, gHUD.m_scrinfo.iCharHeight );
+	}
+}
+
 int CHudAmmo::DrawWList( float flTime )
 {
 	int r, g, b, x, y, a, i;
@@ -1933,6 +1970,16 @@ int CHudAmmo::DrawWList( float flTime )
 	}
 
 	const int iVisibleSlots = gWR.VisibleSlots();
+	int activeWidth = Q_max( giBucketWidth, 1 );
+	if( iActiveSlot >= 0 && iActiveSlot < MAX_WEAPON_SLOTS )
+	{
+		for( int position = 0; position < MAX_WEAPON_POSITIONS; ++position )
+		{
+			int width, height;
+			WeaponMenuDimensions( gWR.GetWeaponSlot( iActiveSlot, position ), &width, &height );
+			activeWidth = Q_max( activeWidth, width );
+		}
+	}
 
 	// Draw top line
 	for( i = 0; i < MAX_WEAPON_SLOTS; i++ )
@@ -1958,11 +2005,7 @@ int CHudAmmo::DrawWList( float flTime )
 		// make active slot wide enough to accomodate gun pictures
 		if( i == iActiveSlot )
 		{
-			WEAPON *p = gWR.GetFirstPos( iActiveSlot );
-			if( p )
-				iWidth = p->rcActive.right - p->rcActive.left;
-			else
-				iWidth = giBucketWidth;
+			iWidth = activeWidth;
 		}
 		else
 			iWidth = giBucketWidth;
@@ -1992,9 +2035,7 @@ int CHudAmmo::DrawWList( float flTime )
 		if( i == iActiveSlot )
 		{
 			WEAPON *p = gWR.GetFirstPos( i );
-			int iWidth = giBucketWidth;
-			if( p )
-				iWidth = p->rcActive.right - p->rcActive.left;
+			int iWidth = activeWidth;
 
 			for( int iPos = 0; iPos < MAX_WEAPON_POSITIONS; iPos++ )
 			{
@@ -2010,6 +2051,10 @@ int CHudAmmo::DrawWList( float flTime )
 				if( IsNewPickupWeapon( p->iId ) )
 					UnpackRGB( r, g, b, RGB_GREENISH );
 
+				int entryWidth, entryHeight;
+				WeaponMenuDimensions( p, &entryWidth, &entryHeight );
+				if( !p->hActive && !p->hInactive )
+					gHUD.DrawString( x, y, x + entryWidth, p->szName, r, g, b );
 				// if active, then we must have ammo.
 				if( gpActiveSel == p )
 				{
@@ -2033,7 +2078,7 @@ int CHudAmmo::DrawWList( float flTime )
 				// Draw Ammo Bar
 				DrawAmmoBar( p, x + giABWidth / 2, y, giABWidth, giABHeight );
 				
-				y += p->rcActive.bottom - p->rcActive.top + 5;
+				y += entryHeight + 5;
 			}
 
 			x += iWidth + 5;
