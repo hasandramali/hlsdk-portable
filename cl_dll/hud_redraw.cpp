@@ -335,17 +335,17 @@ int CHud::DrawConsoleString( int xpos, int ypos, char *szString )
 int CHud::DrawString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g, int b )
 {
 	DRAW_DEBUG_CROSS(xpos, ypos);
-	unsigned char color[4] = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
-	int clip[4] = { xpos, ypos, iMaxX, ypos + m_scrinfo.iCharHeight };
-	int advance;
-	if( SvenNativeText( szIt, xpos, ypos, m_scrinfo.iCharHeight, color, clip,
-		SVEN_TEXT_HUD, &advance, NULL )) return xpos + advance;
 
 	if( hud_textmode->value == 2 )
 	{
 		gEngfuncs.pfnDrawSetTextColor( r / 255.0, g / 255.0, b / 255.0 );
 		return gEngfuncs.pfnDrawConsoleString( xpos, ypos, (char*) szIt );
 	}
+	unsigned char color[4] = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
+	int clip[4] = { xpos, ypos, iMaxX, ypos + m_scrinfo.iCharHeight };
+	int advance;
+	if( SvenNativeText( szIt, xpos, ypos, m_scrinfo.iCharHeight, color, clip,
+		SVEN_TEXT_HUD, &advance, NULL )) return xpos + advance;
 
 	// xash3d: reset unicode state
 	TextMessageDrawChar( 0, 0, 0, 0, 0, 0 );
